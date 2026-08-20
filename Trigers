@@ -1,0 +1,1268 @@
+-- ============================================
+-- FastBite - Delivery de Comida
+-- Script de criação do banco de dados
+-- ============================================
+
+CREATE TABLE CLIENTES (
+    id_cliente      INT PRIMARY KEY AUTO_INCREMENT,
+    nome            VARCHAR(150) NOT NULL,
+    telefone        VARCHAR(20),
+    email           VARCHAR(150) UNIQUE NOT NULL,
+    endereco        VARCHAR(255)
+);
+
+CREATE TABLE RESTAURANTES (
+    id_restaurante  INT PRIMARY KEY AUTO_INCREMENT,
+    nome            VARCHAR(150) NOT NULL,
+    categoria       VARCHAR(100),
+    telefone        VARCHAR(20),
+    endereco        VARCHAR(255) NOT NULL
+);
+
+CREATE TABLE MENUS (
+    id_menu         INT PRIMARY KEY AUTO_INCREMENT,
+    nome_prato      VARCHAR(150) NOT NULL,
+    descricao       TEXT,
+    preco           DECIMAL(10,2) NOT NULL,
+    disponibilidade BOOLEAN DEFAULT TRUE,
+    id_restaurante  INT NOT NULL,
+    CONSTRAINT fk_menu_restaurante
+        FOREIGN KEY (id_restaurante) REFERENCES RESTAURANTES(id_restaurante)
+);
+
+CREATE TABLE ESTAFETAS (
+    id_estafeta     INT PRIMARY KEY AUTO_INCREMENT,
+    nome            VARCHAR(150) NOT NULL,
+    telefone        VARCHAR(20),
+    veiculo         VARCHAR(50),
+    status          VARCHAR(30) NOT NULL DEFAULT 'disponível'
+);
+
+CREATE TABLE PEDIDOS (
+    id_pedido       INT PRIMARY KEY AUTO_INCREMENT,
+    data_hora       DATETIME NOT NULL,
+    valor_total     DECIMAL(10,2) NOT NULL,
+    status          VARCHAR(30) NOT NULL DEFAULT 'pendente',
+    id_cliente      INT NOT NULL,
+    id_restaurante  INT NOT NULL,
+    id_estafeta     INT,
+    CONSTRAINT fk_pedido_cliente
+        FOREIGN KEY (id_cliente) REFERENCES CLIENTES(id_cliente),
+    CONSTRAINT fk_pedido_restaurante
+        FOREIGN KEY (id_restaurante) REFERENCES RESTAURANTES(id_restaurante),
+    CONSTRAINT fk_pedido_estafeta
+        FOREIGN KEY (id_estafeta) REFERENCES ESTAFETAS(id_estafeta)
+);
+
+CREATE TABLE AVALIACOES (
+    id_avaliacao    INT PRIMARY KEY AUTO_INCREMENT,
+    nota            INT NOT NULL,
+    comentario      TEXT,
+    data_avaliacao  DATE NOT NULL,
+    id_pedido       INT NOT NULL UNIQUE,
+    CONSTRAINT fk_avaliacao_pedido
+        FOREIGN KEY (id_pedido) REFERENCES PEDIDOS(id_pedido),
+    CONSTRAINT chk_nota CHECK (nota BETWEEN 1 AND 5)
+);
+
+CREATE TABLE CUPONS (
+    id_cupom            INT PRIMARY KEY AUTO_INCREMENT,
+    codigo              VARCHAR(50) UNIQUE NOT NULL,
+    percentual_desconto DECIMAL(5,2) NOT NULL,
+    validade            DATE NOT NULL,
+    status              VARCHAR(30) NOT NULL DEFAULT 'ativo',
+    id_cliente          INT NOT NULL,
+    CONSTRAINT fk_cupom_cliente
+        FOREIGN KEY (id_cliente) REFERENCES CLIENTES(id_cliente)
+);
+
+ALTER TABLE CLIENTES
+ADD data_cadastro DATE;
+
+ALTER TABLE RESTAURANTES
+ADD horario_funcionamento VARCHAR(50);
+
+ALTER TABLE MENUS
+ADD categoria_prato VARCHAR(50);
+
+ALTER TABLE ESTAFETAS
+ADD data_admissao DATE;
+
+ALTER TABLE PEDIDOS
+ADD forma_pagamento VARCHAR(50);
+
+ALTER TABLE AVALIACOES
+ADD resposta_restaurante VARCHAR(255);
+
+ALTER TABLE CUPONS
+ADD quantidade_usos INT;
+
+-- =====================================================
+-- PROCEDURE 1 - CLIENTES
+-- =====================================================
+
+DELIMITER $$
+
+CREATE PROCEDURE sp_CadastrarCliente(
+    IN p_nome VARCHAR(100),
+    IN p_email VARCHAR(100)
+)
+BEGIN
+
+    DECLARE existe INT;
+
+    SELECT COUNT(*)
+    INTO existe
+    FROM CLIENTES
+    WHERE email = p_email;
+
+    IF existe = 0 THEN
+        INSERT INTO CLIENTES(nome, email)
+        VALUES(p_nome, p_email);
+
+        SELECT 'Cliente cadastrado com sucesso!' AS Mensagem;
+    ELSE
+        SELECT 'E-mail já cadastrado!' AS Mensagem;
+    END IF;
+
+END$$
+
+DELIMITER ;
+
+-- =====================================================
+-- PROCEDURE 2 - RESTAURANTES
+-- =====================================================
+
+DELIMITER $$
+
+CREATE PROCEDURE sp_CadastrarRestaurante(
+    IN p_nome VARCHAR(100),
+    IN p_categoria VARCHAR(50)
+)
+BEGIN
+
+    DECLARE existe INT;
+
+    SELECT COUNT(*)
+    INTO existe
+    FROM RESTAURANTES
+    WHERE nome = p_nome;
+
+    IF existe = 0 THEN
+        INSERT INTO RESTAURANTES(nome, categoria)
+        VALUES(p_nome, p_categoria);
+
+        SELECT 'Restaurante cadastrado com sucesso!' AS Mensagem;
+    ELSE
+        SELECT 'Restaurante já cadastrado!' AS Mensagem;
+    END IF;
+
+END$$
+
+DELIMITER ;
+
+-- =====================================================
+-- PROCEDURE 5 - PEDIDOS
+-- =====================================================
+
+DELIMITER $$
+
+CREATE PROCEDURE sp_CriarPedido(
+    IN p_idCliente INT,
+    IN p_idRestaurante INT,
+    IN p_valor DECIMAL(10,2)
+)
+BEGIN
+
+    DECLARE clienteExiste INT;
+    DECLARE restauranteExiste INT;
+
+    START TRANSACTION;
+
+    SELECT COUNT(*)
+    INTO clienteExiste
+    FROM CLIENTES
+    WHERE id_cliente = p_idCliente;
+
+    SELECT COUNT(*)
+    INTO restauranteExiste
+    FROM RESTAURANTES
+    WHERE id_restaurante = p_idRestaurante;
+
+    IF clienteExiste > 0 AND restauranteExiste > 0 THEN
+
+        INSERT INTO PEDIDOS(data_hora, valor_total, id_cliente, id_restaurante)
+        VALUES(NOW(), p_valor, p_idCliente, p_idRestaurante);
+
+        COMMIT;
+
+        SELECT 'Pedido realizado com sucesso!' AS Mensagem;
+
+    ELSE
+
+        ROLLBACK;
+
+        SELECT 'Cliente ou restaurante não encontrado!' AS Mensagem;
+
+    END IF;
+
+END$$
+
+DELIMITER ;
+
+-- =====================================================
+-- PROCEDURE 6 - AVALIACOES
+-- =====================================================
+
+DELIMITER $$
+
+CREATE PROCEDURE sp_AvaliarPedido(
+    IN p_idPedido INT,
+    IN p_nota INT,
+    IN p_comentario VARCHAR(255)
+)
+BEGIN
+
+    DECLARE pedidoExiste INT;
+    DECLARE jaAvaliado INT;
+
+    SELECT COUNT(*)
+    INTO pedidoExiste
+    FROM PEDIDOS
+    WHERE id_pedido = p_idPedido;
+
+    SELECT COUNT(*)
+    INTO jaAvaliado
+    FROM AVALIACOES
+    WHERE id_pedido = p_idPedido;
+
+    IF pedidoExiste = 0 THEN
+
+        SELECT 'Pedido não encontrado!' AS Mensagem;
+
+    ELSEIF jaAvaliado > 0 THEN
+
+        SELECT 'Este pedido já foi avaliado!' AS Mensagem;
+
+    ELSE
+
+        INSERT INTO AVALIACOES(nota, comentario, data_avaliacao, id_pedido)
+        VALUES(p_nota, p_comentario, CURDATE(), p_idPedido);
+
+        SELECT 'Avaliação registrada com sucesso!' AS Mensagem;
+
+    END IF;
+
+END$$
+
+DELIMITER ;
+
+-- =====================================================
+-- PROCEDURE 7 - CUPONS
+-- =====================================================
+
+DELIMITER $$
+
+CREATE PROCEDURE sp_CadastrarCupom(
+    IN p_codigo VARCHAR(30),
+    IN p_desconto DECIMAL(5,2),
+    IN p_validade DATE,
+    IN p_idCliente INT
+)
+BEGIN
+
+    DECLARE existe INT;
+
+    SELECT COUNT(*)
+    INTO existe
+    FROM CUPONS
+    WHERE codigo = p_codigo;
+
+    IF existe = 0 THEN
+
+        INSERT INTO CUPONS(codigo, percentual_desconto, validade, id_cliente)
+        VALUES(p_codigo, p_desconto, p_validade, p_idCliente);
+
+        SELECT 'Cupom cadastrado com sucesso!' AS Mensagem;
+
+    ELSE
+
+        SELECT 'Cupom já existe!' AS Mensagem;
+
+    END IF;
+
+END$$
+
+DELIMITER ;
+
+-- FastBite Inserts
+INSERT INTO CLIENTES VALUES (1,'Cliente 1','3199000001','c1@mail.com','Rua 1');
+INSERT INTO CLIENTES VALUES (2,'Cliente 2','3199000002','c2@mail.com','Rua 2');
+INSERT INTO CLIENTES VALUES (3,'Cliente 3','3199000003','c3@mail.com','Rua 3');
+INSERT INTO CLIENTES VALUES (4,'Cliente 4','3199000004','c4@mail.com','Rua 4');
+INSERT INTO CLIENTES VALUES (5,'Cliente 5','3199000005','c5@mail.com','Rua 5');
+INSERT INTO CLIENTES VALUES (6,'Cliente 6','3199000006','c6@mail.com','Rua 6');
+INSERT INTO CLIENTES VALUES (7,'Cliente 7','3199000007','c7@mail.com','Rua 7');
+INSERT INTO CLIENTES VALUES (8,'Cliente 8','3199000008','c8@mail.com','Rua 8');
+INSERT INTO CLIENTES VALUES (9,'Cliente 9','3199000009','c9@mail.com','Rua 9');
+INSERT INTO CLIENTES VALUES (10,'Cliente 10','3199000010','c10@mail.com','Rua 10');
+INSERT INTO CLIENTES VALUES (11,'Cliente 11','3199000011','c11@mail.com','Rua 11');
+INSERT INTO CLIENTES VALUES (12,'Cliente 12','3199000012','c12@mail.com','Rua 12');
+INSERT INTO CLIENTES VALUES (13,'Cliente 13','3199000013','c13@mail.com','Rua 13');
+INSERT INTO CLIENTES VALUES (14,'Cliente 14','3199000014','c14@mail.com','Rua 14');
+INSERT INTO CLIENTES VALUES (15,'Cliente 15','3199000015','c15@mail.com','Rua 15');
+INSERT INTO CLIENTES VALUES (16,'Cliente 16','3199000016','c16@mail.com','Rua 16');
+INSERT INTO CLIENTES VALUES (17,'Cliente 17','3199000017','c17@mail.com','Rua 17');
+INSERT INTO CLIENTES VALUES (18,'Cliente 18','3199000018','c18@mail.com','Rua 18');
+INSERT INTO CLIENTES VALUES (19,'Cliente 19','3199000019','c19@mail.com','Rua 19');
+INSERT INTO CLIENTES VALUES (20,'Cliente 20','3199000020','c20@mail.com','Rua 20');
+INSERT INTO CLIENTES VALUES (21,'Cliente 21','3199000021','c21@mail.com','Rua 21');
+INSERT INTO CLIENTES VALUES (22,'Cliente 22','3199000022','c22@mail.com','Rua 22');
+INSERT INTO CLIENTES VALUES (23,'Cliente 23','3199000023','c23@mail.com','Rua 23');
+INSERT INTO CLIENTES VALUES (24,'Cliente 24','3199000024','c24@mail.com','Rua 24');
+INSERT INTO CLIENTES VALUES (25,'Cliente 25','3199000025','c25@mail.com','Rua 25');
+INSERT INTO CLIENTES VALUES (26,'Cliente 26','3199000026','c26@mail.com','Rua 26');
+INSERT INTO CLIENTES VALUES (27,'Cliente 27','3199000027','c27@mail.com','Rua 27');
+INSERT INTO CLIENTES VALUES (28,'Cliente 28','3199000028','c28@mail.com','Rua 28');
+INSERT INTO CLIENTES VALUES (29,'Cliente 29','3199000029','c29@mail.com','Rua 29');
+INSERT INTO CLIENTES VALUES (30,'Cliente 30','3199000030','c30@mail.com','Rua 30');
+INSERT INTO CLIENTES VALUES (31,'Cliente 31','3199000031','c31@mail.com','Rua 31');
+INSERT INTO CLIENTES VALUES (32,'Cliente 32','3199000032','c32@mail.com','Rua 32');
+INSERT INTO CLIENTES VALUES (33,'Cliente 33','3199000033','c33@mail.com','Rua 33');
+INSERT INTO CLIENTES VALUES (34,'Cliente 34','3199000034','c34@mail.com','Rua 34');
+INSERT INTO CLIENTES VALUES (35,'Cliente 35','3199000035','c35@mail.com','Rua 35');
+INSERT INTO CLIENTES VALUES (36,'Cliente 36','3199000036','c36@mail.com','Rua 36');
+INSERT INTO CLIENTES VALUES (37,'Cliente 37','3199000037','c37@mail.com','Rua 37');
+INSERT INTO CLIENTES VALUES (38,'Cliente 38','3199000038','c38@mail.com','Rua 38');
+INSERT INTO CLIENTES VALUES (39,'Cliente 39','3199000039','c39@mail.com','Rua 39');
+INSERT INTO CLIENTES VALUES (40,'Cliente 40','3199000040','c40@mail.com','Rua 40');
+INSERT INTO CLIENTES VALUES (41,'Cliente 41','3199000041','c41@mail.com','Rua 41');
+INSERT INTO CLIENTES VALUES (42,'Cliente 42','3199000042','c42@mail.com','Rua 42');
+INSERT INTO CLIENTES VALUES (43,'Cliente 43','3199000043','c43@mail.com','Rua 43');
+INSERT INTO CLIENTES VALUES (44,'Cliente 44','3199000044','c44@mail.com','Rua 44');
+INSERT INTO CLIENTES VALUES (45,'Cliente 45','3199000045','c45@mail.com','Rua 45');
+INSERT INTO CLIENTES VALUES (46,'Cliente 46','3199000046','c46@mail.com','Rua 46');
+INSERT INTO CLIENTES VALUES (47,'Cliente 47','3199000047','c47@mail.com','Rua 47');
+INSERT INTO CLIENTES VALUES (48,'Cliente 48','3199000048','c48@mail.com','Rua 48');
+INSERT INTO CLIENTES VALUES (49,'Cliente 49','3199000049','c49@mail.com','Rua 49');
+INSERT INTO CLIENTES VALUES (50,'Cliente 50','3199000050','c50@mail.com','Rua 50');
+INSERT INTO CLIENTES VALUES (51,'Cliente 51','3199000051','c51@mail.com','Rua 51');
+INSERT INTO CLIENTES VALUES (52,'Cliente 52','3199000052','c52@mail.com','Rua 52');
+INSERT INTO CLIENTES VALUES (53,'Cliente 53','3199000053','c53@mail.com','Rua 53');
+INSERT INTO CLIENTES VALUES (54,'Cliente 54','3199000054','c54@mail.com','Rua 54');
+INSERT INTO CLIENTES VALUES (55,'Cliente 55','3199000055','c55@mail.com','Rua 55');
+INSERT INTO CLIENTES VALUES (56,'Cliente 56','3199000056','c56@mail.com','Rua 56');
+INSERT INTO CLIENTES VALUES (57,'Cliente 57','3199000057','c57@mail.com','Rua 57');
+INSERT INTO CLIENTES VALUES (58,'Cliente 58','3199000058','c58@mail.com','Rua 58');
+INSERT INTO CLIENTES VALUES (59,'Cliente 59','3199000059','c59@mail.com','Rua 59');
+INSERT INTO CLIENTES VALUES (60,'Cliente 60','3199000060','c60@mail.com','Rua 60');
+INSERT INTO CLIENTES VALUES (61,'Cliente 61','3199000061','c61@mail.com','Rua 61');
+INSERT INTO CLIENTES VALUES (62,'Cliente 62','3199000062','c62@mail.com','Rua 62');
+INSERT INTO CLIENTES VALUES (63,'Cliente 63','3199000063','c63@mail.com','Rua 63');
+INSERT INTO CLIENTES VALUES (64,'Cliente 64','3199000064','c64@mail.com','Rua 64');
+INSERT INTO CLIENTES VALUES (65,'Cliente 65','3199000065','c65@mail.com','Rua 65');
+INSERT INTO CLIENTES VALUES (66,'Cliente 66','3199000066','c66@mail.com','Rua 66');
+INSERT INTO CLIENTES VALUES (67,'Cliente 67','3199000067','c67@mail.com','Rua 67');
+INSERT INTO CLIENTES VALUES (68,'Cliente 68','3199000068','c68@mail.com','Rua 68');
+INSERT INTO CLIENTES VALUES (69,'Cliente 69','3199000069','c69@mail.com','Rua 69');
+INSERT INTO CLIENTES VALUES (70,'Cliente 70','3199000070','c70@mail.com','Rua 70');
+INSERT INTO CLIENTES VALUES (71,'Cliente 71','3199000071','c71@mail.com','Rua 71');
+INSERT INTO CLIENTES VALUES (72,'Cliente 72','3199000072','c72@mail.com','Rua 72');
+INSERT INTO CLIENTES VALUES (73,'Cliente 73','3199000073','c73@mail.com','Rua 73');
+INSERT INTO CLIENTES VALUES (74,'Cliente 74','3199000074','c74@mail.com','Rua 74');
+INSERT INTO CLIENTES VALUES (75,'Cliente 75','3199000075','c75@mail.com','Rua 75');
+INSERT INTO CLIENTES VALUES (76,'Cliente 76','3199000076','c76@mail.com','Rua 76');
+INSERT INTO CLIENTES VALUES (77,'Cliente 77','3199000077','c77@mail.com','Rua 77');
+INSERT INTO CLIENTES VALUES (78,'Cliente 78','3199000078','c78@mail.com','Rua 78');
+INSERT INTO CLIENTES VALUES (79,'Cliente 79','3199000079','c79@mail.com','Rua 79');
+INSERT INTO CLIENTES VALUES (80,'Cliente 80','3199000080','c80@mail.com','Rua 80');
+INSERT INTO CLIENTES VALUES (81,'Cliente 81','3199000081','c81@mail.com','Rua 81');
+INSERT INTO CLIENTES VALUES (82,'Cliente 82','3199000082','c82@mail.com','Rua 82');
+INSERT INTO CLIENTES VALUES (83,'Cliente 83','3199000083','c83@mail.com','Rua 83');
+INSERT INTO CLIENTES VALUES (84,'Cliente 84','3199000084','c84@mail.com','Rua 84');
+INSERT INTO CLIENTES VALUES (85,'Cliente 85','3199000085','c85@mail.com','Rua 85');
+INSERT INTO CLIENTES VALUES (86,'Cliente 86','3199000086','c86@mail.com','Rua 86');
+INSERT INTO CLIENTES VALUES (87,'Cliente 87','3199000087','c87@mail.com','Rua 87');
+INSERT INTO CLIENTES VALUES (88,'Cliente 88','3199000088','c88@mail.com','Rua 88');
+INSERT INTO CLIENTES VALUES (89,'Cliente 89','3199000089','c89@mail.com','Rua 89');
+INSERT INTO CLIENTES VALUES (90,'Cliente 90','3199000090','c90@mail.com','Rua 90');
+INSERT INTO CLIENTES VALUES (91,'Cliente 91','3199000091','c91@mail.com','Rua 91');
+INSERT INTO CLIENTES VALUES (92,'Cliente 92','3199000092','c92@mail.com','Rua 92');
+INSERT INTO CLIENTES VALUES (93,'Cliente 93','3199000093','c93@mail.com','Rua 93');
+INSERT INTO CLIENTES VALUES (94,'Cliente 94','3199000094','c94@mail.com','Rua 94');
+INSERT INTO CLIENTES VALUES (95,'Cliente 95','3199000095','c95@mail.com','Rua 95');
+INSERT INTO CLIENTES VALUES (96,'Cliente 96','3199000096','c96@mail.com','Rua 96');
+INSERT INTO CLIENTES VALUES (97,'Cliente 97','3199000097','c97@mail.com','Rua 97');
+INSERT INTO CLIENTES VALUES (98,'Cliente 98','3199000098','c98@mail.com','Rua 98');
+INSERT INTO CLIENTES VALUES (99,'Cliente 99','3199000099','c99@mail.com','Rua 99');
+INSERT INTO CLIENTES VALUES (100,'Cliente 100','3199000100','c100@mail.com','Rua 100');
+INSERT INTO RESTAURANTES VALUES (1,'Restaurante 1','Categoria 1','3133000001','Av 1');
+INSERT INTO RESTAURANTES VALUES (2,'Restaurante 2','Categoria 2','3133000002','Av 2');
+INSERT INTO RESTAURANTES VALUES (3,'Restaurante 3','Categoria 3','3133000003','Av 3');
+INSERT INTO RESTAURANTES VALUES (4,'Restaurante 4','Categoria 4','3133000004','Av 4');
+INSERT INTO RESTAURANTES VALUES (5,'Restaurante 5','Categoria 0','3133000005','Av 5');
+INSERT INTO RESTAURANTES VALUES (6,'Restaurante 6','Categoria 1','3133000006','Av 6');
+INSERT INTO RESTAURANTES VALUES (7,'Restaurante 7','Categoria 2','3133000007','Av 7');
+INSERT INTO RESTAURANTES VALUES (8,'Restaurante 8','Categoria 3','3133000008','Av 8');
+INSERT INTO RESTAURANTES VALUES (9,'Restaurante 9','Categoria 4','3133000009','Av 9');
+INSERT INTO RESTAURANTES VALUES (10,'Restaurante 10','Categoria 0','3133000010','Av 10');
+INSERT INTO RESTAURANTES VALUES (11,'Restaurante 11','Categoria 1','3133000011','Av 11');
+INSERT INTO RESTAURANTES VALUES (12,'Restaurante 12','Categoria 2','3133000012','Av 12');
+INSERT INTO RESTAURANTES VALUES (13,'Restaurante 13','Categoria 3','3133000013','Av 13');
+INSERT INTO RESTAURANTES VALUES (14,'Restaurante 14','Categoria 4','3133000014','Av 14');
+INSERT INTO RESTAURANTES VALUES (15,'Restaurante 15','Categoria 0','3133000015','Av 15');
+INSERT INTO RESTAURANTES VALUES (16,'Restaurante 16','Categoria 1','3133000016','Av 16');
+INSERT INTO RESTAURANTES VALUES (17,'Restaurante 17','Categoria 2','3133000017','Av 17');
+INSERT INTO RESTAURANTES VALUES (18,'Restaurante 18','Categoria 3','3133000018','Av 18');
+INSERT INTO RESTAURANTES VALUES (19,'Restaurante 19','Categoria 4','3133000019','Av 19');
+INSERT INTO RESTAURANTES VALUES (20,'Restaurante 20','Categoria 0','3133000020','Av 20');
+INSERT INTO MENUS VALUES (1,'Prato 1','Descricao 1',56.90,TRUE,5);
+INSERT INTO MENUS VALUES (2,'Prato 2','Descricao 2',88.90,TRUE,4);
+INSERT INTO MENUS VALUES (3,'Prato 3','Descricao 3',72.90,TRUE,18);
+INSERT INTO MENUS VALUES (4,'Prato 4','Descricao 4',23.90,TRUE,8);
+INSERT INTO MENUS VALUES (5,'Prato 5','Descricao 5',53.90,TRUE,11);
+INSERT INTO MENUS VALUES (6,'Prato 6','Descricao 6',45.90,TRUE,15);
+INSERT INTO MENUS VALUES (7,'Prato 7','Descricao 7',77.90,TRUE,14);
+INSERT INTO MENUS VALUES (8,'Prato 8','Descricao 8',95.90,TRUE,7);
+INSERT INTO MENUS VALUES (9,'Prato 9','Descricao 9',93.90,TRUE,18);
+INSERT INTO MENUS VALUES (10,'Prato 10','Descricao 10',77.90,TRUE,12);
+INSERT INTO MENUS VALUES (11,'Prato 11','Descricao 11',100.90,TRUE,9);
+INSERT INTO MENUS VALUES (12,'Prato 12','Descricao 12',98.90,TRUE,4);
+INSERT INTO MENUS VALUES (13,'Prato 13','Descricao 13',72.90,TRUE,3);
+INSERT INTO MENUS VALUES (14,'Prato 14','Descricao 14',88.90,TRUE,10);
+INSERT INTO MENUS VALUES (15,'Prato 15','Descricao 15',49.90,TRUE,11);
+INSERT INTO MENUS VALUES (16,'Prato 16','Descricao 16',98.90,TRUE,20);
+INSERT INTO MENUS VALUES (17,'Prato 17','Descricao 17',90.90,TRUE,16);
+INSERT INTO MENUS VALUES (18,'Prato 18','Descricao 18',70.90,TRUE,7);
+INSERT INTO MENUS VALUES (19,'Prato 19','Descricao 19',88.90,TRUE,20);
+INSERT INTO MENUS VALUES (20,'Prato 20','Descricao 20',47.90,TRUE,3);
+INSERT INTO MENUS VALUES (21,'Prato 21','Descricao 21',95.90,TRUE,17);
+INSERT INTO MENUS VALUES (22,'Prato 22','Descricao 22',90.90,TRUE,15);
+INSERT INTO MENUS VALUES (23,'Prato 23','Descricao 23',31.90,TRUE,8);
+INSERT INTO MENUS VALUES (24,'Prato 24','Descricao 24',38.90,TRUE,19);
+INSERT INTO MENUS VALUES (25,'Prato 25','Descricao 25',35.90,TRUE,5);
+INSERT INTO MENUS VALUES (26,'Prato 26','Descricao 26',77.90,TRUE,3);
+INSERT INTO MENUS VALUES (27,'Prato 27','Descricao 27',27.90,TRUE,12);
+INSERT INTO MENUS VALUES (28,'Prato 28','Descricao 28',42.90,TRUE,9);
+INSERT INTO MENUS VALUES (29,'Prato 29','Descricao 29',94.90,TRUE,14);
+INSERT INTO MENUS VALUES (30,'Prato 30','Descricao 30',57.90,TRUE,20);
+INSERT INTO MENUS VALUES (31,'Prato 31','Descricao 31',33.90,TRUE,19);
+INSERT INTO MENUS VALUES (32,'Prato 32','Descricao 32',89.90,TRUE,14);
+INSERT INTO MENUS VALUES (33,'Prato 33','Descricao 33',60.90,TRUE,5);
+INSERT INTO MENUS VALUES (34,'Prato 34','Descricao 34',68.90,TRUE,9);
+INSERT INTO MENUS VALUES (35,'Prato 35','Descricao 35',22.90,TRUE,19);
+INSERT INTO MENUS VALUES (36,'Prato 36','Descricao 36',88.90,TRUE,11);
+INSERT INTO MENUS VALUES (37,'Prato 37','Descricao 37',43.90,TRUE,10);
+INSERT INTO MENUS VALUES (38,'Prato 38','Descricao 38',93.90,TRUE,7);
+INSERT INTO MENUS VALUES (39,'Prato 39','Descricao 39',68.90,TRUE,16);
+INSERT INTO MENUS VALUES (40,'Prato 40','Descricao 40',34.90,TRUE,15);
+INSERT INTO MENUS VALUES (41,'Prato 41','Descricao 41',32.90,TRUE,1);
+INSERT INTO MENUS VALUES (42,'Prato 42','Descricao 42',26.90,TRUE,16);
+INSERT INTO MENUS VALUES (43,'Prato 43','Descricao 43',96.90,TRUE,6);
+INSERT INTO MENUS VALUES (44,'Prato 44','Descricao 44',26.90,TRUE,16);
+INSERT INTO MENUS VALUES (45,'Prato 45','Descricao 45',77.90,TRUE,8);
+INSERT INTO MENUS VALUES (46,'Prato 46','Descricao 46',92.90,TRUE,16);
+INSERT INTO MENUS VALUES (47,'Prato 47','Descricao 47',99.90,TRUE,18);
+INSERT INTO MENUS VALUES (48,'Prato 48','Descricao 48',81.90,TRUE,11);
+INSERT INTO MENUS VALUES (49,'Prato 49','Descricao 49',84.90,TRUE,17);
+INSERT INTO MENUS VALUES (50,'Prato 50','Descricao 50',21.90,TRUE,1);
+INSERT INTO MENUS VALUES (51,'Prato 51','Descricao 51',66.90,TRUE,2);
+INSERT INTO MENUS VALUES (52,'Prato 52','Descricao 52',81.90,TRUE,17);
+INSERT INTO MENUS VALUES (53,'Prato 53','Descricao 53',38.90,TRUE,4);
+INSERT INTO MENUS VALUES (54,'Prato 54','Descricao 54',43.90,TRUE,19);
+INSERT INTO MENUS VALUES (55,'Prato 55','Descricao 55',87.90,TRUE,3);
+INSERT INTO MENUS VALUES (56,'Prato 56','Descricao 56',21.90,TRUE,10);
+INSERT INTO MENUS VALUES (57,'Prato 57','Descricao 57',23.90,TRUE,13);
+INSERT INTO MENUS VALUES (58,'Prato 58','Descricao 58',52.90,TRUE,6);
+INSERT INTO MENUS VALUES (59,'Prato 59','Descricao 59',99.90,TRUE,8);
+INSERT INTO MENUS VALUES (60,'Prato 60','Descricao 60',71.90,TRUE,14);
+INSERT INTO MENUS VALUES (61,'Prato 61','Descricao 61',95.90,TRUE,7);
+INSERT INTO MENUS VALUES (62,'Prato 62','Descricao 62',63.90,TRUE,7);
+INSERT INTO MENUS VALUES (63,'Prato 63','Descricao 63',48.90,TRUE,18);
+INSERT INTO MENUS VALUES (64,'Prato 64','Descricao 64',20.90,TRUE,16);
+INSERT INTO MENUS VALUES (65,'Prato 65','Descricao 65',55.90,TRUE,14);
+INSERT INTO MENUS VALUES (66,'Prato 66','Descricao 66',67.90,TRUE,10);
+INSERT INTO MENUS VALUES (67,'Prato 67','Descricao 67',83.90,TRUE,8);
+INSERT INTO MENUS VALUES (68,'Prato 68','Descricao 68',39.90,TRUE,13);
+INSERT INTO MENUS VALUES (69,'Prato 69','Descricao 69',84.90,TRUE,14);
+INSERT INTO MENUS VALUES (70,'Prato 70','Descricao 70',51.90,TRUE,11);
+INSERT INTO MENUS VALUES (71,'Prato 71','Descricao 71',27.90,TRUE,11);
+INSERT INTO MENUS VALUES (72,'Prato 72','Descricao 72',31.90,TRUE,3);
+INSERT INTO MENUS VALUES (73,'Prato 73','Descricao 73',92.90,TRUE,14);
+INSERT INTO MENUS VALUES (74,'Prato 74','Descricao 74',49.90,TRUE,20);
+INSERT INTO MENUS VALUES (75,'Prato 75','Descricao 75',44.90,TRUE,17);
+INSERT INTO MENUS VALUES (76,'Prato 76','Descricao 76',20.90,TRUE,8);
+INSERT INTO MENUS VALUES (77,'Prato 77','Descricao 77',20.90,TRUE,11);
+INSERT INTO MENUS VALUES (78,'Prato 78','Descricao 78',89.90,TRUE,17);
+INSERT INTO MENUS VALUES (79,'Prato 79','Descricao 79',62.90,TRUE,13);
+INSERT INTO MENUS VALUES (80,'Prato 80','Descricao 80',90.90,TRUE,6);
+INSERT INTO MENUS VALUES (81,'Prato 81','Descricao 81',70.90,TRUE,10);
+INSERT INTO MENUS VALUES (82,'Prato 82','Descricao 82',86.90,TRUE,17);
+INSERT INTO MENUS VALUES (83,'Prato 83','Descricao 83',88.90,TRUE,9);
+INSERT INTO MENUS VALUES (84,'Prato 84','Descricao 84',37.90,TRUE,5);
+INSERT INTO MENUS VALUES (85,'Prato 85','Descricao 85',60.90,TRUE,16);
+INSERT INTO MENUS VALUES (86,'Prato 86','Descricao 86',94.90,TRUE,20);
+INSERT INTO MENUS VALUES (87,'Prato 87','Descricao 87',22.90,TRUE,7);
+INSERT INTO MENUS VALUES (88,'Prato 88','Descricao 88',69.90,TRUE,17);
+INSERT INTO MENUS VALUES (89,'Prato 89','Descricao 89',47.90,TRUE,12);
+INSERT INTO MENUS VALUES (90,'Prato 90','Descricao 90',22.90,TRUE,16);
+INSERT INTO MENUS VALUES (91,'Prato 91','Descricao 91',68.90,TRUE,11);
+INSERT INTO MENUS VALUES (92,'Prato 92','Descricao 92',93.90,TRUE,4);
+INSERT INTO MENUS VALUES (93,'Prato 93','Descricao 93',35.90,TRUE,17);
+INSERT INTO MENUS VALUES (94,'Prato 94','Descricao 94',22.90,TRUE,11);
+INSERT INTO MENUS VALUES (95,'Prato 95','Descricao 95',47.90,TRUE,9);
+INSERT INTO MENUS VALUES (96,'Prato 96','Descricao 96',72.90,TRUE,10);
+INSERT INTO MENUS VALUES (97,'Prato 97','Descricao 97',64.90,TRUE,14);
+INSERT INTO MENUS VALUES (98,'Prato 98','Descricao 98',21.90,TRUE,14);
+INSERT INTO MENUS VALUES (99,'Prato 99','Descricao 99',54.90,TRUE,7);
+INSERT INTO MENUS VALUES (100,'Prato 100','Descricao 100',76.90,TRUE,16);
+INSERT INTO MENUS VALUES (101,'Prato 101','Descricao 101',48.90,TRUE,10);
+INSERT INTO MENUS VALUES (102,'Prato 102','Descricao 102',49.90,TRUE,11);
+INSERT INTO MENUS VALUES (103,'Prato 103','Descricao 103',62.90,TRUE,12);
+INSERT INTO MENUS VALUES (104,'Prato 104','Descricao 104',76.90,TRUE,1);
+INSERT INTO MENUS VALUES (105,'Prato 105','Descricao 105',22.90,TRUE,16);
+INSERT INTO MENUS VALUES (106,'Prato 106','Descricao 106',34.90,TRUE,6);
+INSERT INTO MENUS VALUES (107,'Prato 107','Descricao 107',20.90,TRUE,6);
+INSERT INTO MENUS VALUES (108,'Prato 108','Descricao 108',94.90,TRUE,16);
+INSERT INTO MENUS VALUES (109,'Prato 109','Descricao 109',62.90,TRUE,10);
+INSERT INTO MENUS VALUES (110,'Prato 110','Descricao 110',98.90,TRUE,10);
+INSERT INTO MENUS VALUES (111,'Prato 111','Descricao 111',75.90,TRUE,20);
+INSERT INTO MENUS VALUES (112,'Prato 112','Descricao 112',56.90,TRUE,6);
+INSERT INTO MENUS VALUES (113,'Prato 113','Descricao 113',48.90,TRUE,13);
+INSERT INTO MENUS VALUES (114,'Prato 114','Descricao 114',84.90,TRUE,13);
+INSERT INTO MENUS VALUES (115,'Prato 115','Descricao 115',79.90,TRUE,3);
+INSERT INTO MENUS VALUES (116,'Prato 116','Descricao 116',88.90,TRUE,1);
+INSERT INTO MENUS VALUES (117,'Prato 117','Descricao 117',21.90,TRUE,5);
+INSERT INTO MENUS VALUES (118,'Prato 118','Descricao 118',59.90,TRUE,16);
+INSERT INTO MENUS VALUES (119,'Prato 119','Descricao 119',36.90,TRUE,13);
+INSERT INTO MENUS VALUES (120,'Prato 120','Descricao 120',33.90,TRUE,12);
+INSERT INTO MENUS VALUES (121,'Prato 121','Descricao 121',62.90,TRUE,9);
+INSERT INTO MENUS VALUES (122,'Prato 122','Descricao 122',96.90,TRUE,10);
+INSERT INTO MENUS VALUES (123,'Prato 123','Descricao 123',100.90,TRUE,15);
+INSERT INTO MENUS VALUES (124,'Prato 124','Descricao 124',48.90,TRUE,1);
+INSERT INTO MENUS VALUES (125,'Prato 125','Descricao 125',80.90,TRUE,18);
+INSERT INTO MENUS VALUES (126,'Prato 126','Descricao 126',45.90,TRUE,5);
+INSERT INTO MENUS VALUES (127,'Prato 127','Descricao 127',76.90,TRUE,8);
+INSERT INTO MENUS VALUES (128,'Prato 128','Descricao 128',48.90,TRUE,4);
+INSERT INTO MENUS VALUES (129,'Prato 129','Descricao 129',96.90,TRUE,3);
+INSERT INTO MENUS VALUES (130,'Prato 130','Descricao 130',52.90,TRUE,9);
+INSERT INTO MENUS VALUES (131,'Prato 131','Descricao 131',86.90,TRUE,6);
+INSERT INTO MENUS VALUES (132,'Prato 132','Descricao 132',44.90,TRUE,5);
+INSERT INTO MENUS VALUES (133,'Prato 133','Descricao 133',63.90,TRUE,17);
+INSERT INTO MENUS VALUES (134,'Prato 134','Descricao 134',77.90,TRUE,1);
+INSERT INTO MENUS VALUES (135,'Prato 135','Descricao 135',75.90,TRUE,14);
+INSERT INTO MENUS VALUES (136,'Prato 136','Descricao 136',27.90,TRUE,8);
+INSERT INTO MENUS VALUES (137,'Prato 137','Descricao 137',93.90,TRUE,1);
+INSERT INTO MENUS VALUES (138,'Prato 138','Descricao 138',86.90,TRUE,8);
+INSERT INTO MENUS VALUES (139,'Prato 139','Descricao 139',46.90,TRUE,15);
+INSERT INTO MENUS VALUES (140,'Prato 140','Descricao 140',90.90,TRUE,7);
+INSERT INTO MENUS VALUES (141,'Prato 141','Descricao 141',66.90,TRUE,8);
+INSERT INTO MENUS VALUES (142,'Prato 142','Descricao 142',54.90,TRUE,14);
+INSERT INTO MENUS VALUES (143,'Prato 143','Descricao 143',81.90,TRUE,2);
+INSERT INTO MENUS VALUES (144,'Prato 144','Descricao 144',62.90,TRUE,1);
+INSERT INTO MENUS VALUES (145,'Prato 145','Descricao 145',63.90,TRUE,11);
+INSERT INTO MENUS VALUES (146,'Prato 146','Descricao 146',94.90,TRUE,18);
+INSERT INTO MENUS VALUES (147,'Prato 147','Descricao 147',50.90,TRUE,18);
+INSERT INTO MENUS VALUES (148,'Prato 148','Descricao 148',20.90,TRUE,20);
+INSERT INTO MENUS VALUES (149,'Prato 149','Descricao 149',48.90,TRUE,10);
+INSERT INTO MENUS VALUES (150,'Prato 150','Descricao 150',59.90,TRUE,12);
+INSERT INTO MENUS VALUES (151,'Prato 151','Descricao 151',100.90,TRUE,17);
+INSERT INTO MENUS VALUES (152,'Prato 152','Descricao 152',67.90,TRUE,15);
+INSERT INTO MENUS VALUES (153,'Prato 153','Descricao 153',32.90,TRUE,16);
+INSERT INTO MENUS VALUES (154,'Prato 154','Descricao 154',35.90,TRUE,4);
+INSERT INTO MENUS VALUES (155,'Prato 155','Descricao 155',52.90,TRUE,4);
+INSERT INTO MENUS VALUES (156,'Prato 156','Descricao 156',79.90,TRUE,17);
+INSERT INTO MENUS VALUES (157,'Prato 157','Descricao 157',38.90,TRUE,11);
+INSERT INTO MENUS VALUES (158,'Prato 158','Descricao 158',82.90,TRUE,19);
+INSERT INTO MENUS VALUES (159,'Prato 159','Descricao 159',66.90,TRUE,1);
+INSERT INTO MENUS VALUES (160,'Prato 160','Descricao 160',44.90,TRUE,16);
+INSERT INTO MENUS VALUES (161,'Prato 161','Descricao 161',49.90,TRUE,17);
+INSERT INTO MENUS VALUES (162,'Prato 162','Descricao 162',38.90,TRUE,7);
+INSERT INTO MENUS VALUES (163,'Prato 163','Descricao 163',54.90,TRUE,8);
+INSERT INTO MENUS VALUES (164,'Prato 164','Descricao 164',22.90,TRUE,17);
+INSERT INTO MENUS VALUES (165,'Prato 165','Descricao 165',63.90,TRUE,12);
+INSERT INTO MENUS VALUES (166,'Prato 166','Descricao 166',76.90,TRUE,4);
+INSERT INTO MENUS VALUES (167,'Prato 167','Descricao 167',60.90,TRUE,9);
+INSERT INTO MENUS VALUES (168,'Prato 168','Descricao 168',99.90,TRUE,18);
+INSERT INTO MENUS VALUES (169,'Prato 169','Descricao 169',91.90,TRUE,20);
+INSERT INTO MENUS VALUES (170,'Prato 170','Descricao 170',70.90,TRUE,5);
+INSERT INTO MENUS VALUES (171,'Prato 171','Descricao 171',54.90,TRUE,4);
+INSERT INTO MENUS VALUES (172,'Prato 172','Descricao 172',66.90,TRUE,1);
+INSERT INTO MENUS VALUES (173,'Prato 173','Descricao 173',85.90,TRUE,16);
+INSERT INTO MENUS VALUES (174,'Prato 174','Descricao 174',21.90,TRUE,17);
+INSERT INTO MENUS VALUES (175,'Prato 175','Descricao 175',99.90,TRUE,13);
+INSERT INTO MENUS VALUES (176,'Prato 176','Descricao 176',45.90,TRUE,4);
+INSERT INTO MENUS VALUES (177,'Prato 177','Descricao 177',62.90,TRUE,19);
+INSERT INTO MENUS VALUES (178,'Prato 178','Descricao 178',79.90,TRUE,18);
+INSERT INTO MENUS VALUES (179,'Prato 179','Descricao 179',57.90,TRUE,11);
+INSERT INTO MENUS VALUES (180,'Prato 180','Descricao 180',21.90,TRUE,3);
+INSERT INTO MENUS VALUES (181,'Prato 181','Descricao 181',58.90,TRUE,8);
+INSERT INTO MENUS VALUES (182,'Prato 182','Descricao 182',60.90,TRUE,16);
+INSERT INTO MENUS VALUES (183,'Prato 183','Descricao 183',61.90,TRUE,11);
+INSERT INTO MENUS VALUES (184,'Prato 184','Descricao 184',35.90,TRUE,4);
+INSERT INTO MENUS VALUES (185,'Prato 185','Descricao 185',83.90,TRUE,10);
+INSERT INTO MENUS VALUES (186,'Prato 186','Descricao 186',45.90,TRUE,3);
+INSERT INTO MENUS VALUES (187,'Prato 187','Descricao 187',26.90,TRUE,20);
+INSERT INTO MENUS VALUES (188,'Prato 188','Descricao 188',59.90,TRUE,13);
+INSERT INTO MENUS VALUES (189,'Prato 189','Descricao 189',36.90,TRUE,8);
+INSERT INTO MENUS VALUES (190,'Prato 190','Descricao 190',63.90,TRUE,16);
+INSERT INTO MENUS VALUES (191,'Prato 191','Descricao 191',26.90,TRUE,11);
+INSERT INTO MENUS VALUES (192,'Prato 192','Descricao 192',87.90,TRUE,20);
+INSERT INTO MENUS VALUES (193,'Prato 193','Descricao 193',29.90,TRUE,4);
+INSERT INTO MENUS VALUES (194,'Prato 194','Descricao 194',81.90,TRUE,8);
+INSERT INTO MENUS VALUES (195,'Prato 195','Descricao 195',97.90,TRUE,8);
+INSERT INTO MENUS VALUES (196,'Prato 196','Descricao 196',99.90,TRUE,16);
+INSERT INTO MENUS VALUES (197,'Prato 197','Descricao 197',76.90,TRUE,14);
+INSERT INTO MENUS VALUES (198,'Prato 198','Descricao 198',37.90,TRUE,3);
+INSERT INTO MENUS VALUES (199,'Prato 199','Descricao 199',23.90,TRUE,19);
+INSERT INTO MENUS VALUES (200,'Prato 200','Descricao 200',32.90,TRUE,13);
+INSERT INTO ESTAFETAS VALUES (1,'Estafeta 1','3198000001','Moto','Disponivel');
+INSERT INTO ESTAFETAS VALUES (2,'Estafeta 2','3198000002','Moto','Disponivel');
+INSERT INTO ESTAFETAS VALUES (3,'Estafeta 3','3198000003','Moto','Disponivel');
+INSERT INTO ESTAFETAS VALUES (4,'Estafeta 4','3198000004','Moto','Disponivel');
+INSERT INTO ESTAFETAS VALUES (5,'Estafeta 5','3198000005','Moto','Disponivel');
+INSERT INTO ESTAFETAS VALUES (6,'Estafeta 6','3198000006','Moto','Disponivel');
+INSERT INTO ESTAFETAS VALUES (7,'Estafeta 7','3198000007','Moto','Disponivel');
+INSERT INTO ESTAFETAS VALUES (8,'Estafeta 8','3198000008','Moto','Disponivel');
+INSERT INTO ESTAFETAS VALUES (9,'Estafeta 9','3198000009','Moto','Disponivel');
+INSERT INTO ESTAFETAS VALUES (10,'Estafeta 10','3198000010','Moto','Disponivel');
+INSERT INTO ESTAFETAS VALUES (11,'Estafeta 11','3198000011','Moto','Disponivel');
+INSERT INTO ESTAFETAS VALUES (12,'Estafeta 12','3198000012','Moto','Disponivel');
+INSERT INTO ESTAFETAS VALUES (13,'Estafeta 13','3198000013','Moto','Disponivel');
+INSERT INTO ESTAFETAS VALUES (14,'Estafeta 14','3198000014','Moto','Disponivel');
+INSERT INTO ESTAFETAS VALUES (15,'Estafeta 15','3198000015','Moto','Disponivel');
+INSERT INTO ESTAFETAS VALUES (16,'Estafeta 16','3198000016','Moto','Disponivel');
+INSERT INTO ESTAFETAS VALUES (17,'Estafeta 17','3198000017','Moto','Disponivel');
+INSERT INTO ESTAFETAS VALUES (18,'Estafeta 18','3198000018','Moto','Disponivel');
+INSERT INTO ESTAFETAS VALUES (19,'Estafeta 19','3198000019','Moto','Disponivel');
+INSERT INTO ESTAFETAS VALUES (20,'Estafeta 20','3198000020','Moto','Disponivel');
+INSERT INTO ESTAFETAS VALUES (21,'Estafeta 21','3198000021','Moto','Disponivel');
+INSERT INTO ESTAFETAS VALUES (22,'Estafeta 22','3198000022','Moto','Disponivel');
+INSERT INTO ESTAFETAS VALUES (23,'Estafeta 23','3198000023','Moto','Disponivel');
+INSERT INTO ESTAFETAS VALUES (24,'Estafeta 24','3198000024','Moto','Disponivel');
+INSERT INTO ESTAFETAS VALUES (25,'Estafeta 25','3198000025','Moto','Disponivel');
+INSERT INTO ESTAFETAS VALUES (26,'Estafeta 26','3198000026','Moto','Disponivel');
+INSERT INTO ESTAFETAS VALUES (27,'Estafeta 27','3198000027','Moto','Disponivel');
+INSERT INTO ESTAFETAS VALUES (28,'Estafeta 28','3198000028','Moto','Disponivel');
+INSERT INTO ESTAFETAS VALUES (29,'Estafeta 29','3198000029','Moto','Disponivel');
+INSERT INTO ESTAFETAS VALUES (30,'Estafeta 30','3198000030','Moto','Disponivel');
+INSERT INTO ESTAFETAS VALUES (31,'Estafeta 31','3198000031','Moto','Disponivel');
+INSERT INTO ESTAFETAS VALUES (32,'Estafeta 32','3198000032','Moto','Disponivel');
+INSERT INTO ESTAFETAS VALUES (33,'Estafeta 33','3198000033','Moto','Disponivel');
+INSERT INTO ESTAFETAS VALUES (34,'Estafeta 34','3198000034','Moto','Disponivel');
+INSERT INTO ESTAFETAS VALUES (35,'Estafeta 35','3198000035','Moto','Disponivel');
+INSERT INTO ESTAFETAS VALUES (36,'Estafeta 36','3198000036','Moto','Disponivel');
+INSERT INTO ESTAFETAS VALUES (37,'Estafeta 37','3198000037','Moto','Disponivel');
+INSERT INTO ESTAFETAS VALUES (38,'Estafeta 38','3198000038','Moto','Disponivel');
+INSERT INTO ESTAFETAS VALUES (39,'Estafeta 39','3198000039','Moto','Disponivel');
+INSERT INTO ESTAFETAS VALUES (40,'Estafeta 40','3198000040','Moto','Disponivel');
+INSERT INTO ESTAFETAS VALUES (41,'Estafeta 41','3198000041','Moto','Disponivel');
+INSERT INTO ESTAFETAS VALUES (42,'Estafeta 42','3198000042','Moto','Disponivel');
+INSERT INTO ESTAFETAS VALUES (43,'Estafeta 43','3198000043','Moto','Disponivel');
+INSERT INTO ESTAFETAS VALUES (44,'Estafeta 44','3198000044','Moto','Disponivel');
+INSERT INTO ESTAFETAS VALUES (45,'Estafeta 45','3198000045','Moto','Disponivel');
+INSERT INTO ESTAFETAS VALUES (46,'Estafeta 46','3198000046','Moto','Disponivel');
+INSERT INTO ESTAFETAS VALUES (47,'Estafeta 47','3198000047','Moto','Disponivel');
+INSERT INTO ESTAFETAS VALUES (48,'Estafeta 48','3198000048','Moto','Disponivel');
+INSERT INTO ESTAFETAS VALUES (49,'Estafeta 49','3198000049','Moto','Disponivel');
+INSERT INTO ESTAFETAS VALUES (50,'Estafeta 50','3198000050','Moto','Disponivel');
+INSERT INTO PEDIDOS VALUES (1,'2026-07-02 12:00',59.90,'Entregue',46,6,26);
+INSERT INTO PEDIDOS VALUES (2,'2026-07-03 12:00',156.90,'Entregue',100,4,11);
+INSERT INTO PEDIDOS VALUES (3,'2026-07-04 12:00',181.90,'Entregue',38,9,11);
+INSERT INTO PEDIDOS VALUES (4,'2026-07-05 12:00',140.90,'Entregue',64,1,33);
+INSERT INTO PEDIDOS VALUES (5,'2026-07-06 12:00',144.90,'Entregue',84,5,33);
+INSERT INTO PEDIDOS VALUES (6,'2026-07-07 12:00',80.90,'Entregue',86,5,2);
+INSERT INTO PEDIDOS VALUES (7,'2026-07-08 12:00',157.90,'Entregue',53,14,32);
+INSERT INTO PEDIDOS VALUES (8,'2026-07-09 12:00',114.90,'Entregue',63,11,17);
+INSERT INTO PEDIDOS VALUES (9,'2026-07-10 12:00',166.90,'Entregue',86,3,12);
+INSERT INTO PEDIDOS VALUES (10,'2026-07-11 12:00',69.90,'Entregue',88,13,14);
+INSERT INTO PEDIDOS VALUES (11,'2026-07-12 12:00',158.90,'Entregue',44,18,12);
+INSERT INTO PEDIDOS VALUES (12,'2026-07-13 12:00',189.90,'Entregue',69,14,17);
+INSERT INTO PEDIDOS VALUES (13,'2026-07-14 12:00',119.90,'Entregue',8,13,5);
+INSERT INTO PEDIDOS VALUES (14,'2026-07-15 12:00',195.90,'Entregue',95,7,23);
+INSERT INTO PEDIDOS VALUES (15,'2026-07-16 12:00',158.90,'Entregue',25,2,25);
+INSERT INTO PEDIDOS VALUES (16,'2026-07-17 12:00',140.90,'Entregue',42,15,26);
+INSERT INTO PEDIDOS VALUES (17,'2026-07-18 12:00',106.90,'Entregue',49,17,14);
+INSERT INTO PEDIDOS VALUES (18,'2026-07-19 12:00',122.90,'Entregue',91,4,48);
+INSERT INTO PEDIDOS VALUES (19,'2026-07-20 12:00',164.90,'Entregue',42,14,50);
+INSERT INTO PEDIDOS VALUES (20,'2026-07-21 12:00',162.90,'Entregue',66,5,2);
+INSERT INTO PEDIDOS VALUES (21,'2026-07-22 12:00',88.90,'Entregue',34,17,48);
+INSERT INTO PEDIDOS VALUES (22,'2026-07-23 12:00',104.90,'Entregue',22,10,33);
+INSERT INTO PEDIDOS VALUES (23,'2026-07-24 12:00',158.90,'Entregue',48,4,38);
+INSERT INTO PEDIDOS VALUES (24,'2026-07-25 12:00',122.90,'Entregue',62,14,33);
+INSERT INTO PEDIDOS VALUES (25,'2026-07-26 12:00',117.90,'Entregue',2,19,40);
+INSERT INTO PEDIDOS VALUES (26,'2026-07-27 12:00',74.90,'Entregue',39,14,46);
+INSERT INTO PEDIDOS VALUES (27,'2026-07-28 12:00',74.90,'Entregue',11,8,6);
+INSERT INTO PEDIDOS VALUES (28,'2026-07-01 12:00',120.90,'Entregue',78,13,6);
+INSERT INTO PEDIDOS VALUES (29,'2026-07-02 12:00',138.90,'Entregue',89,19,25);
+INSERT INTO PEDIDOS VALUES (30,'2026-07-03 12:00',200.90,'Entregue',59,2,50);
+INSERT INTO PEDIDOS VALUES (31,'2026-07-04 12:00',108.90,'Entregue',30,1,1);
+INSERT INTO PEDIDOS VALUES (32,'2026-07-05 12:00',63.90,'Entregue',19,19,27);
+INSERT INTO PEDIDOS VALUES (33,'2026-07-06 12:00',122.90,'Entregue',79,17,30);
+INSERT INTO PEDIDOS VALUES (34,'2026-07-07 12:00',80.90,'Entregue',49,16,5);
+INSERT INTO PEDIDOS VALUES (35,'2026-07-08 12:00',73.90,'Entregue',11,20,17);
+INSERT INTO PEDIDOS VALUES (36,'2026-07-09 12:00',151.90,'Entregue',18,1,13);
+INSERT INTO PEDIDOS VALUES (37,'2026-07-10 12:00',193.90,'Entregue',8,4,11);
+INSERT INTO PEDIDOS VALUES (38,'2026-07-11 12:00',57.90,'Entregue',55,15,6);
+INSERT INTO PEDIDOS VALUES (39,'2026-07-12 12:00',72.90,'Entregue',66,19,15);
+INSERT INTO PEDIDOS VALUES (40,'2026-07-13 12:00',164.90,'Entregue',75,18,33);
+INSERT INTO PEDIDOS VALUES (41,'2026-07-14 12:00',31.90,'Entregue',53,18,4);
+INSERT INTO PEDIDOS VALUES (42,'2026-07-15 12:00',77.90,'Entregue',67,19,3);
+INSERT INTO PEDIDOS VALUES (43,'2026-07-16 12:00',49.90,'Entregue',34,20,17);
+INSERT INTO PEDIDOS VALUES (44,'2026-07-17 12:00',101.90,'Entregue',81,11,4);
+INSERT INTO PEDIDOS VALUES (45,'2026-07-18 12:00',145.90,'Entregue',54,7,36);
+INSERT INTO PEDIDOS VALUES (46,'2026-07-19 12:00',112.90,'Entregue',2,3,41);
+INSERT INTO PEDIDOS VALUES (47,'2026-07-20 12:00',96.90,'Entregue',72,4,43);
+INSERT INTO PEDIDOS VALUES (48,'2026-07-21 12:00',153.90,'Entregue',95,7,8);
+INSERT INTO PEDIDOS VALUES (49,'2026-07-22 12:00',53.90,'Entregue',33,7,6);
+INSERT INTO PEDIDOS VALUES (50,'2026-07-23 12:00',49.90,'Entregue',69,13,19);
+INSERT INTO PEDIDOS VALUES (51,'2026-07-24 12:00',187.90,'Entregue',77,17,46);
+INSERT INTO PEDIDOS VALUES (52,'2026-07-25 12:00',169.90,'Entregue',81,7,47);
+INSERT INTO PEDIDOS VALUES (53,'2026-07-26 12:00',153.90,'Entregue',54,20,40);
+INSERT INTO PEDIDOS VALUES (54,'2026-07-27 12:00',183.90,'Entregue',52,13,30);
+INSERT INTO PEDIDOS VALUES (55,'2026-07-28 12:00',122.90,'Entregue',84,8,42);
+INSERT INTO PEDIDOS VALUES (56,'2026-07-01 12:00',130.90,'Entregue',61,14,5);
+INSERT INTO PEDIDOS VALUES (57,'2026-07-02 12:00',123.90,'Entregue',48,1,13);
+INSERT INTO PEDIDOS VALUES (58,'2026-07-03 12:00',43.90,'Entregue',51,3,8);
+INSERT INTO PEDIDOS VALUES (59,'2026-07-04 12:00',127.90,'Entregue',1,11,16);
+INSERT INTO PEDIDOS VALUES (60,'2026-07-05 12:00',199.90,'Entregue',61,5,32);
+INSERT INTO PEDIDOS VALUES (61,'2026-07-06 12:00',127.90,'Entregue',54,13,45);
+INSERT INTO PEDIDOS VALUES (62,'2026-07-07 12:00',119.90,'Entregue',23,20,37);
+INSERT INTO PEDIDOS VALUES (63,'2026-07-08 12:00',93.90,'Entregue',79,12,46);
+INSERT INTO PEDIDOS VALUES (64,'2026-07-09 12:00',176.90,'Entregue',33,18,23);
+INSERT INTO PEDIDOS VALUES (65,'2026-07-10 12:00',166.90,'Entregue',16,7,15);
+INSERT INTO PEDIDOS VALUES (66,'2026-07-11 12:00',167.90,'Entregue',33,18,14);
+INSERT INTO PEDIDOS VALUES (67,'2026-07-12 12:00',45.90,'Entregue',47,7,22);
+INSERT INTO PEDIDOS VALUES (68,'2026-07-13 12:00',67.90,'Entregue',15,2,22);
+INSERT INTO PEDIDOS VALUES (69,'2026-07-14 12:00',70.90,'Entregue',28,15,35);
+INSERT INTO PEDIDOS VALUES (70,'2026-07-15 12:00',65.90,'Entregue',18,12,42);
+INSERT INTO PEDIDOS VALUES (71,'2026-07-16 12:00',50.90,'Entregue',14,13,49);
+INSERT INTO PEDIDOS VALUES (72,'2026-07-17 12:00',123.90,'Entregue',57,7,24);
+INSERT INTO PEDIDOS VALUES (73,'2026-07-18 12:00',126.90,'Entregue',58,4,11);
+INSERT INTO PEDIDOS VALUES (74,'2026-07-19 12:00',31.90,'Entregue',22,19,47);
+INSERT INTO PEDIDOS VALUES (75,'2026-07-20 12:00',178.90,'Entregue',59,6,7);
+INSERT INTO PEDIDOS VALUES (76,'2026-07-21 12:00',119.90,'Entregue',91,14,1);
+INSERT INTO PEDIDOS VALUES (77,'2026-07-22 12:00',67.90,'Entregue',42,6,27);
+INSERT INTO PEDIDOS VALUES (78,'2026-07-23 12:00',186.90,'Entregue',96,6,23);
+INSERT INTO PEDIDOS VALUES (79,'2026-07-24 12:00',120.90,'Entregue',68,20,23);
+INSERT INTO PEDIDOS VALUES (80,'2026-07-25 12:00',135.90,'Entregue',54,17,8);
+INSERT INTO PEDIDOS VALUES (81,'2026-07-26 12:00',170.90,'Entregue',52,20,16);
+INSERT INTO PEDIDOS VALUES (82,'2026-07-27 12:00',155.90,'Entregue',8,20,48);
+INSERT INTO PEDIDOS VALUES (83,'2026-07-28 12:00',197.90,'Entregue',71,13,17);
+INSERT INTO PEDIDOS VALUES (84,'2026-07-01 12:00',59.90,'Entregue',45,18,2);
+INSERT INTO PEDIDOS VALUES (85,'2026-07-02 12:00',151.90,'Entregue',63,18,45);
+INSERT INTO PEDIDOS VALUES (86,'2026-07-03 12:00',97.90,'Entregue',73,7,46);
+INSERT INTO PEDIDOS VALUES (87,'2026-07-04 12:00',149.90,'Entregue',62,17,5);
+INSERT INTO PEDIDOS VALUES (88,'2026-07-05 12:00',56.90,'Entregue',55,11,39);
+INSERT INTO PEDIDOS VALUES (89,'2026-07-06 12:00',184.90,'Entregue',27,6,21);
+INSERT INTO PEDIDOS VALUES (90,'2026-07-07 12:00',177.90,'Entregue',38,14,5);
+INSERT INTO PEDIDOS VALUES (91,'2026-07-08 12:00',174.90,'Entregue',9,11,47);
+INSERT INTO PEDIDOS VALUES (92,'2026-07-09 12:00',44.90,'Entregue',37,7,50);
+INSERT INTO PEDIDOS VALUES (93,'2026-07-10 12:00',32.90,'Entregue',61,5,44);
+INSERT INTO PEDIDOS VALUES (94,'2026-07-11 12:00',44.90,'Entregue',85,6,24);
+INSERT INTO PEDIDOS VALUES (95,'2026-07-12 12:00',195.90,'Entregue',65,3,14);
+INSERT INTO PEDIDOS VALUES (96,'2026-07-13 12:00',92.90,'Entregue',55,8,2);
+INSERT INTO PEDIDOS VALUES (97,'2026-07-14 12:00',103.90,'Entregue',28,9,45);
+INSERT INTO PEDIDOS VALUES (98,'2026-07-15 12:00',63.90,'Entregue',87,1,19);
+INSERT INTO PEDIDOS VALUES (99,'2026-07-16 12:00',82.90,'Entregue',49,7,29);
+INSERT INTO PEDIDOS VALUES (100,'2026-07-17 12:00',47.90,'Entregue',29,10,30);
+INSERT INTO PEDIDOS VALUES (101,'2026-07-18 12:00',108.90,'Entregue',11,8,43);
+INSERT INTO PEDIDOS VALUES (102,'2026-07-19 12:00',56.90,'Entregue',79,5,22);
+INSERT INTO PEDIDOS VALUES (103,'2026-07-20 12:00',162.90,'Entregue',30,20,5);
+INSERT INTO PEDIDOS VALUES (104,'2026-07-21 12:00',187.90,'Entregue',63,18,30);
+INSERT INTO PEDIDOS VALUES (105,'2026-07-22 12:00',184.90,'Entregue',8,19,8);
+INSERT INTO PEDIDOS VALUES (106,'2026-07-23 12:00',150.90,'Entregue',14,6,37);
+INSERT INTO PEDIDOS VALUES (107,'2026-07-24 12:00',192.90,'Entregue',93,17,2);
+INSERT INTO PEDIDOS VALUES (108,'2026-07-25 12:00',130.90,'Entregue',72,16,29);
+INSERT INTO PEDIDOS VALUES (109,'2026-07-26 12:00',160.90,'Entregue',96,15,37);
+INSERT INTO PEDIDOS VALUES (110,'2026-07-27 12:00',157.90,'Entregue',60,1,32);
+INSERT INTO PEDIDOS VALUES (111,'2026-07-28 12:00',90.90,'Entregue',83,12,9);
+INSERT INTO PEDIDOS VALUES (112,'2026-07-01 12:00',176.90,'Entregue',19,14,21);
+INSERT INTO PEDIDOS VALUES (113,'2026-07-02 12:00',73.90,'Entregue',37,1,10);
+INSERT INTO PEDIDOS VALUES (114,'2026-07-03 12:00',78.90,'Entregue',24,12,32);
+INSERT INTO PEDIDOS VALUES (115,'2026-07-04 12:00',141.90,'Entregue',85,5,18);
+INSERT INTO PEDIDOS VALUES (116,'2026-07-05 12:00',71.90,'Entregue',31,2,41);
+INSERT INTO PEDIDOS VALUES (117,'2026-07-06 12:00',130.90,'Entregue',80,16,39);
+INSERT INTO PEDIDOS VALUES (118,'2026-07-07 12:00',180.90,'Entregue',25,3,13);
+INSERT INTO PEDIDOS VALUES (119,'2026-07-08 12:00',181.90,'Entregue',81,8,29);
+INSERT INTO PEDIDOS VALUES (120,'2026-07-09 12:00',46.90,'Entregue',20,19,22);
+INSERT INTO PEDIDOS VALUES (121,'2026-07-10 12:00',114.90,'Entregue',93,11,1);
+INSERT INTO PEDIDOS VALUES (122,'2026-07-11 12:00',104.90,'Entregue',36,18,10);
+INSERT INTO PEDIDOS VALUES (123,'2026-07-12 12:00',158.90,'Entregue',16,8,6);
+INSERT INTO PEDIDOS VALUES (124,'2026-07-13 12:00',199.90,'Entregue',91,7,13);
+INSERT INTO PEDIDOS VALUES (125,'2026-07-14 12:00',64.90,'Entregue',37,12,18);
+INSERT INTO PEDIDOS VALUES (126,'2026-07-15 12:00',112.90,'Entregue',22,11,9);
+INSERT INTO PEDIDOS VALUES (127,'2026-07-16 12:00',34.90,'Entregue',8,1,29);
+INSERT INTO PEDIDOS VALUES (128,'2026-07-17 12:00',165.90,'Entregue',22,10,4);
+INSERT INTO PEDIDOS VALUES (129,'2026-07-18 12:00',102.90,'Entregue',13,14,49);
+INSERT INTO PEDIDOS VALUES (130,'2026-07-19 12:00',105.90,'Entregue',19,10,24);
+INSERT INTO PEDIDOS VALUES (131,'2026-07-20 12:00',121.90,'Entregue',19,18,29);
+INSERT INTO PEDIDOS VALUES (132,'2026-07-21 12:00',71.90,'Entregue',3,17,8);
+INSERT INTO PEDIDOS VALUES (133,'2026-07-22 12:00',153.90,'Entregue',43,20,23);
+INSERT INTO PEDIDOS VALUES (134,'2026-07-23 12:00',105.90,'Entregue',77,18,23);
+INSERT INTO PEDIDOS VALUES (135,'2026-07-24 12:00',114.90,'Entregue',6,7,15);
+INSERT INTO PEDIDOS VALUES (136,'2026-07-25 12:00',193.90,'Entregue',2,3,45);
+INSERT INTO PEDIDOS VALUES (137,'2026-07-26 12:00',74.90,'Entregue',42,16,32);
+INSERT INTO PEDIDOS VALUES (138,'2026-07-27 12:00',90.90,'Entregue',22,5,26);
+INSERT INTO PEDIDOS VALUES (139,'2026-07-28 12:00',142.90,'Entregue',53,10,7);
+INSERT INTO PEDIDOS VALUES (140,'2026-07-01 12:00',160.90,'Entregue',63,18,18);
+INSERT INTO PEDIDOS VALUES (141,'2026-07-02 12:00',199.90,'Entregue',91,14,16);
+INSERT INTO PEDIDOS VALUES (142,'2026-07-03 12:00',188.90,'Entregue',71,1,23);
+INSERT INTO PEDIDOS VALUES (143,'2026-07-04 12:00',115.90,'Entregue',16,7,6);
+INSERT INTO PEDIDOS VALUES (144,'2026-07-05 12:00',63.90,'Entregue',3,3,26);
+INSERT INTO PEDIDOS VALUES (145,'2026-07-06 12:00',102.90,'Entregue',59,2,29);
+INSERT INTO PEDIDOS VALUES (146,'2026-07-07 12:00',101.90,'Entregue',73,11,42);
+INSERT INTO PEDIDOS VALUES (147,'2026-07-08 12:00',168.90,'Entregue',62,20,49);
+INSERT INTO PEDIDOS VALUES (148,'2026-07-09 12:00',123.90,'Entregue',36,2,10);
+INSERT INTO PEDIDOS VALUES (149,'2026-07-10 12:00',87.90,'Entregue',88,8,37);
+INSERT INTO PEDIDOS VALUES (150,'2026-07-11 12:00',77.90,'Entregue',70,18,21);
+INSERT INTO PEDIDOS VALUES (151,'2026-07-12 12:00',174.90,'Entregue',57,7,20);
+INSERT INTO PEDIDOS VALUES (152,'2026-07-13 12:00',95.90,'Entregue',58,11,2);
+INSERT INTO PEDIDOS VALUES (153,'2026-07-14 12:00',104.90,'Entregue',33,9,25);
+INSERT INTO PEDIDOS VALUES (154,'2026-07-15 12:00',153.90,'Entregue',20,2,41);
+INSERT INTO PEDIDOS VALUES (155,'2026-07-16 12:00',110.90,'Entregue',27,16,22);
+INSERT INTO PEDIDOS VALUES (156,'2026-07-17 12:00',54.90,'Entregue',73,20,44);
+INSERT INTO PEDIDOS VALUES (157,'2026-07-18 12:00',166.90,'Entregue',87,1,22);
+INSERT INTO PEDIDOS VALUES (158,'2026-07-19 12:00',179.90,'Entregue',11,14,40);
+INSERT INTO PEDIDOS VALUES (159,'2026-07-20 12:00',178.90,'Entregue',79,8,24);
+INSERT INTO PEDIDOS VALUES (160,'2026-07-21 12:00',125.90,'Entregue',25,19,4);
+INSERT INTO PEDIDOS VALUES (161,'2026-07-22 12:00',69.90,'Entregue',85,15,40);
+INSERT INTO PEDIDOS VALUES (162,'2026-07-23 12:00',73.90,'Entregue',57,17,44);
+INSERT INTO PEDIDOS VALUES (163,'2026-07-24 12:00',99.90,'Entregue',24,18,40);
+INSERT INTO PEDIDOS VALUES (164,'2026-07-25 12:00',99.90,'Entregue',16,12,1);
+INSERT INTO PEDIDOS VALUES (165,'2026-07-26 12:00',120.90,'Entregue',37,19,6);
+INSERT INTO PEDIDOS VALUES (166,'2026-07-27 12:00',112.90,'Entregue',100,4,31);
+INSERT INTO PEDIDOS VALUES (167,'2026-07-28 12:00',100.90,'Entregue',75,13,21);
+INSERT INTO PEDIDOS VALUES (168,'2026-07-01 12:00',45.90,'Entregue',67,9,7);
+INSERT INTO PEDIDOS VALUES (169,'2026-07-02 12:00',181.90,'Entregue',51,19,28);
+INSERT INTO PEDIDOS VALUES (170,'2026-07-03 12:00',84.90,'Entregue',42,13,25);
+INSERT INTO PEDIDOS VALUES (171,'2026-07-04 12:00',149.90,'Entregue',83,3,45);
+INSERT INTO PEDIDOS VALUES (172,'2026-07-05 12:00',59.90,'Entregue',52,2,36);
+INSERT INTO PEDIDOS VALUES (173,'2026-07-06 12:00',97.90,'Entregue',30,13,17);
+INSERT INTO PEDIDOS VALUES (174,'2026-07-07 12:00',174.90,'Entregue',43,8,26);
+INSERT INTO PEDIDOS VALUES (175,'2026-07-08 12:00',134.90,'Entregue',46,2,18);
+INSERT INTO PEDIDOS VALUES (176,'2026-07-09 12:00',78.90,'Entregue',49,14,16);
+INSERT INTO PEDIDOS VALUES (177,'2026-07-10 12:00',33.90,'Entregue',41,18,43);
+INSERT INTO PEDIDOS VALUES (178,'2026-07-11 12:00',55.90,'Entregue',68,6,47);
+INSERT INTO PEDIDOS VALUES (179,'2026-07-12 12:00',126.90,'Entregue',66,1,7);
+INSERT INTO PEDIDOS VALUES (180,'2026-07-13 12:00',144.90,'Entregue',13,5,36);
+INSERT INTO PEDIDOS VALUES (181,'2026-07-14 12:00',79.90,'Entregue',59,7,1);
+INSERT INTO PEDIDOS VALUES (182,'2026-07-15 12:00',77.90,'Entregue',77,7,3);
+INSERT INTO PEDIDOS VALUES (183,'2026-07-16 12:00',115.90,'Entregue',43,6,8);
+INSERT INTO PEDIDOS VALUES (184,'2026-07-17 12:00',81.90,'Entregue',7,10,22);
+INSERT INTO PEDIDOS VALUES (185,'2026-07-18 12:00',104.90,'Entregue',39,13,20);
+INSERT INTO PEDIDOS VALUES (186,'2026-07-19 12:00',173.90,'Entregue',72,6,22);
+INSERT INTO PEDIDOS VALUES (187,'2026-07-20 12:00',56.90,'Entregue',55,19,7);
+INSERT INTO PEDIDOS VALUES (188,'2026-07-21 12:00',118.90,'Entregue',72,7,5);
+INSERT INTO PEDIDOS VALUES (189,'2026-07-22 12:00',161.90,'Entregue',47,10,20);
+INSERT INTO PEDIDOS VALUES (190,'2026-07-23 12:00',175.90,'Entregue',47,19,35);
+INSERT INTO PEDIDOS VALUES (191,'2026-07-24 12:00',84.90,'Entregue',2,3,26);
+INSERT INTO PEDIDOS VALUES (192,'2026-07-25 12:00',109.90,'Entregue',90,20,4);
+INSERT INTO PEDIDOS VALUES (193,'2026-07-26 12:00',58.90,'Entregue',18,16,45);
+INSERT INTO PEDIDOS VALUES (194,'2026-07-27 12:00',137.90,'Entregue',16,10,24);
+INSERT INTO PEDIDOS VALUES (195,'2026-07-28 12:00',129.90,'Entregue',90,15,19);
+INSERT INTO PEDIDOS VALUES (196,'2026-07-01 12:00',65.90,'Entregue',36,12,38);
+INSERT INTO PEDIDOS VALUES (197,'2026-07-02 12:00',43.90,'Entregue',74,12,3);
+INSERT INTO PEDIDOS VALUES (198,'2026-07-03 12:00',164.90,'Entregue',100,3,30);
+INSERT INTO PEDIDOS VALUES (199,'2026-07-04 12:00',94.90,'Entregue',31,16,5);
+INSERT INTO PEDIDOS VALUES (200,'2026-07-05 12:00',81.90,'Entregue',87,5,6);
+INSERT INTO PEDIDOS VALUES (201,'2026-07-06 12:00',80.90,'Entregue',60,10,18);
+INSERT INTO PEDIDOS VALUES (202,'2026-07-07 12:00',160.90,'Entregue',62,6,14);
+INSERT INTO PEDIDOS VALUES (203,'2026-07-08 12:00',116.90,'Entregue',22,2,36);
+INSERT INTO PEDIDOS VALUES (204,'2026-07-09 12:00',43.90,'Entregue',13,7,17);
+INSERT INTO PEDIDOS VALUES (205,'2026-07-10 12:00',136.90,'Entregue',63,20,19);
+INSERT INTO PEDIDOS VALUES (206,'2026-07-11 12:00',110.90,'Entregue',80,20,9);
+INSERT INTO PEDIDOS VALUES (207,'2026-07-12 12:00',34.90,'Entregue',11,10,8);
+INSERT INTO PEDIDOS VALUES (208,'2026-07-13 12:00',156.90,'Entregue',21,20,12);
+INSERT INTO PEDIDOS VALUES (209,'2026-07-14 12:00',35.90,'Entregue',26,12,39);
+INSERT INTO PEDIDOS VALUES (210,'2026-07-15 12:00',47.90,'Entregue',73,20,47);
+INSERT INTO PEDIDOS VALUES (211,'2026-07-16 12:00',183.90,'Entregue',69,7,20);
+INSERT INTO PEDIDOS VALUES (212,'2026-07-17 12:00',155.90,'Entregue',69,9,36);
+INSERT INTO PEDIDOS VALUES (213,'2026-07-18 12:00',179.90,'Entregue',53,12,13);
+INSERT INTO PEDIDOS VALUES (214,'2026-07-19 12:00',98.90,'Entregue',94,2,35);
+INSERT INTO PEDIDOS VALUES (215,'2026-07-20 12:00',89.90,'Entregue',68,8,40);
+INSERT INTO PEDIDOS VALUES (216,'2026-07-21 12:00',70.90,'Entregue',70,11,41);
+INSERT INTO PEDIDOS VALUES (217,'2026-07-22 12:00',188.90,'Entregue',56,20,38);
+INSERT INTO PEDIDOS VALUES (218,'2026-07-23 12:00',69.90,'Entregue',19,10,40);
+INSERT INTO PEDIDOS VALUES (219,'2026-07-24 12:00',75.90,'Entregue',6,15,48);
+INSERT INTO PEDIDOS VALUES (220,'2026-07-25 12:00',125.90,'Entregue',86,15,27);
+INSERT INTO PEDIDOS VALUES (221,'2026-07-26 12:00',121.90,'Entregue',66,7,36);
+INSERT INTO PEDIDOS VALUES (222,'2026-07-27 12:00',31.90,'Entregue',26,13,42);
+INSERT INTO PEDIDOS VALUES (223,'2026-07-28 12:00',145.90,'Entregue',14,15,20);
+INSERT INTO PEDIDOS VALUES (224,'2026-07-01 12:00',124.90,'Entregue',63,8,41);
+INSERT INTO PEDIDOS VALUES (225,'2026-07-02 12:00',75.90,'Entregue',48,2,24);
+INSERT INTO PEDIDOS VALUES (226,'2026-07-03 12:00',176.90,'Entregue',75,14,2);
+INSERT INTO PEDIDOS VALUES (227,'2026-07-04 12:00',144.90,'Entregue',68,18,49);
+INSERT INTO PEDIDOS VALUES (228,'2026-07-05 12:00',122.90,'Entregue',14,10,29);
+INSERT INTO PEDIDOS VALUES (229,'2026-07-06 12:00',197.90,'Entregue',24,10,46);
+INSERT INTO PEDIDOS VALUES (230,'2026-07-07 12:00',99.90,'Entregue',24,11,4);
+INSERT INTO PEDIDOS VALUES (231,'2026-07-08 12:00',200.90,'Entregue',15,17,26);
+INSERT INTO PEDIDOS VALUES (232,'2026-07-09 12:00',93.90,'Entregue',98,14,15);
+INSERT INTO PEDIDOS VALUES (233,'2026-07-10 12:00',108.90,'Entregue',85,11,10);
+INSERT INTO PEDIDOS VALUES (234,'2026-07-11 12:00',83.90,'Entregue',20,20,5);
+INSERT INTO PEDIDOS VALUES (235,'2026-07-12 12:00',183.90,'Entregue',9,2,21);
+INSERT INTO PEDIDOS VALUES (236,'2026-07-13 12:00',194.90,'Entregue',59,7,38);
+INSERT INTO PEDIDOS VALUES (237,'2026-07-14 12:00',80.90,'Entregue',69,2,18);
+INSERT INTO PEDIDOS VALUES (238,'2026-07-15 12:00',72.90,'Entregue',46,20,50);
+INSERT INTO PEDIDOS VALUES (239,'2026-07-16 12:00',41.90,'Entregue',53,14,35);
+INSERT INTO PEDIDOS VALUES (240,'2026-07-17 12:00',53.90,'Entregue',57,16,8);
+INSERT INTO PEDIDOS VALUES (241,'2026-07-18 12:00',98.90,'Entregue',35,9,41);
+INSERT INTO PEDIDOS VALUES (242,'2026-07-19 12:00',186.90,'Entregue',47,15,2);
+INSERT INTO PEDIDOS VALUES (243,'2026-07-20 12:00',42.90,'Entregue',47,7,13);
+INSERT INTO PEDIDOS VALUES (244,'2026-07-21 12:00',84.90,'Entregue',86,18,28);
+INSERT INTO PEDIDOS VALUES (245,'2026-07-22 12:00',120.90,'Entregue',73,8,34);
+INSERT INTO PEDIDOS VALUES (246,'2026-07-23 12:00',47.90,'Entregue',93,12,36);
+INSERT INTO PEDIDOS VALUES (247,'2026-07-24 12:00',57.90,'Entregue',87,6,48);
+INSERT INTO PEDIDOS VALUES (248,'2026-07-25 12:00',170.90,'Entregue',24,8,8);
+INSERT INTO PEDIDOS VALUES (249,'2026-07-26 12:00',31.90,'Entregue',9,3,17);
+INSERT INTO PEDIDOS VALUES (250,'2026-07-27 12:00',65.90,'Entregue',14,18,30);
+INSERT INTO PEDIDOS VALUES (251,'2026-07-28 12:00',178.90,'Entregue',15,4,30);
+INSERT INTO PEDIDOS VALUES (252,'2026-07-01 12:00',34.90,'Entregue',77,20,3);
+INSERT INTO PEDIDOS VALUES (253,'2026-07-02 12:00',167.90,'Entregue',20,4,5);
+INSERT INTO PEDIDOS VALUES (254,'2026-07-03 12:00',171.90,'Entregue',80,19,38);
+INSERT INTO PEDIDOS VALUES (255,'2026-07-04 12:00',114.90,'Entregue',95,15,21);
+INSERT INTO PEDIDOS VALUES (256,'2026-07-05 12:00',193.90,'Entregue',8,15,22);
+INSERT INTO PEDIDOS VALUES (257,'2026-07-06 12:00',197.90,'Entregue',56,6,9);
+INSERT INTO PEDIDOS VALUES (258,'2026-07-07 12:00',94.90,'Entregue',99,18,30);
+INSERT INTO PEDIDOS VALUES (259,'2026-07-08 12:00',52.90,'Entregue',48,12,10);
+INSERT INTO PEDIDOS VALUES (260,'2026-07-09 12:00',128.90,'Entregue',59,3,28);
+INSERT INTO PEDIDOS VALUES (261,'2026-07-10 12:00',176.90,'Entregue',42,16,42);
+INSERT INTO PEDIDOS VALUES (262,'2026-07-11 12:00',95.90,'Entregue',9,6,34);
+INSERT INTO PEDIDOS VALUES (263,'2026-07-12 12:00',53.90,'Entregue',93,15,43);
+INSERT INTO PEDIDOS VALUES (264,'2026-07-13 12:00',86.90,'Entregue',62,11,12);
+INSERT INTO PEDIDOS VALUES (265,'2026-07-14 12:00',195.90,'Entregue',63,4,36);
+INSERT INTO PEDIDOS VALUES (266,'2026-07-15 12:00',172.90,'Entregue',93,10,33);
+INSERT INTO PEDIDOS VALUES (267,'2026-07-16 12:00',188.90,'Entregue',75,3,23);
+INSERT INTO PEDIDOS VALUES (268,'2026-07-17 12:00',59.90,'Entregue',47,1,42);
+INSERT INTO PEDIDOS VALUES (269,'2026-07-18 12:00',113.90,'Entregue',80,13,18);
+INSERT INTO PEDIDOS VALUES (270,'2026-07-19 12:00',179.90,'Entregue',32,1,4);
+INSERT INTO PEDIDOS VALUES (271,'2026-07-20 12:00',136.90,'Entregue',37,5,8);
+INSERT INTO PEDIDOS VALUES (272,'2026-07-21 12:00',191.90,'Entregue',72,5,47);
+INSERT INTO PEDIDOS VALUES (273,'2026-07-22 12:00',108.90,'Entregue',3,15,5);
+INSERT INTO PEDIDOS VALUES (274,'2026-07-23 12:00',121.90,'Entregue',74,6,29);
+INSERT INTO PEDIDOS VALUES (275,'2026-07-24 12:00',68.90,'Entregue',61,14,14);
+INSERT INTO PEDIDOS VALUES (276,'2026-07-25 12:00',165.90,'Entregue',8,1,3);
+INSERT INTO PEDIDOS VALUES (277,'2026-07-26 12:00',169.90,'Entregue',61,20,33);
+INSERT INTO PEDIDOS VALUES (278,'2026-07-27 12:00',134.90,'Entregue',98,19,37);
+INSERT INTO PEDIDOS VALUES (279,'2026-07-28 12:00',47.90,'Entregue',7,2,19);
+INSERT INTO PEDIDOS VALUES (280,'2026-07-01 12:00',149.90,'Entregue',38,20,44);
+INSERT INTO PEDIDOS VALUES (281,'2026-07-02 12:00',72.90,'Entregue',100,7,34);
+INSERT INTO PEDIDOS VALUES (282,'2026-07-03 12:00',158.90,'Entregue',89,19,30);
+INSERT INTO PEDIDOS VALUES (283,'2026-07-04 12:00',53.90,'Entregue',8,19,9);
+INSERT INTO PEDIDOS VALUES (284,'2026-07-05 12:00',40.90,'Entregue',27,2,27);
+INSERT INTO PEDIDOS VALUES (285,'2026-07-06 12:00',200.90,'Entregue',12,20,10);
+INSERT INTO PEDIDOS VALUES (286,'2026-07-07 12:00',122.90,'Entregue',54,10,15);
+INSERT INTO PEDIDOS VALUES (287,'2026-07-08 12:00',161.90,'Entregue',11,17,4);
+INSERT INTO PEDIDOS VALUES (288,'2026-07-09 12:00',76.90,'Entregue',64,17,18);
+INSERT INTO PEDIDOS VALUES (289,'2026-07-10 12:00',147.90,'Entregue',65,2,47);
+INSERT INTO PEDIDOS VALUES (290,'2026-07-11 12:00',60.90,'Entregue',55,16,44);
+INSERT INTO PEDIDOS VALUES (291,'2026-07-12 12:00',120.90,'Entregue',2,8,25);
+INSERT INTO PEDIDOS VALUES (292,'2026-07-13 12:00',64.90,'Entregue',9,2,20);
+INSERT INTO PEDIDOS VALUES (293,'2026-07-14 12:00',139.90,'Entregue',44,5,15);
+INSERT INTO PEDIDOS VALUES (294,'2026-07-15 12:00',179.90,'Entregue',84,6,37);
+INSERT INTO PEDIDOS VALUES (295,'2026-07-16 12:00',43.90,'Entregue',71,11,24);
+INSERT INTO PEDIDOS VALUES (296,'2026-07-17 12:00',101.90,'Entregue',56,12,36);
+INSERT INTO PEDIDOS VALUES (297,'2026-07-18 12:00',85.90,'Entregue',33,5,18);
+INSERT INTO PEDIDOS VALUES (298,'2026-07-19 12:00',101.90,'Entregue',30,7,42);
+INSERT INTO PEDIDOS VALUES (299,'2026-07-20 12:00',45.90,'Entregue',35,20,43);
+INSERT INTO PEDIDOS VALUES (300,'2026-07-21 12:00',102.90,'Entregue',100,20,49);
+INSERT INTO AVALIACOES VALUES (1,3,'Muito bom','2026-07-02',6);
+INSERT INTO AVALIACOES VALUES (2,4,'Muito bom','2026-07-03',119);
+INSERT INTO AVALIACOES VALUES (3,5,'Muito bom','2026-07-04',117);
+INSERT INTO AVALIACOES VALUES (4,5,'Muito bom','2026-07-05',111);
+INSERT INTO AVALIACOES VALUES (5,4,'Muito bom','2026-07-06',50);
+INSERT INTO AVALIACOES VALUES (6,4,'Muito bom','2026-07-07',72);
+INSERT INTO AVALIACOES VALUES (7,4,'Muito bom','2026-07-08',64);
+INSERT INTO AVALIACOES VALUES (8,5,'Muito bom','2026-07-09',59);
+INSERT INTO AVALIACOES VALUES (9,5,'Muito bom','2026-07-10',152);
+INSERT INTO AVALIACOES VALUES (10,5,'Muito bom','2026-07-11',248);
+INSERT INTO AVALIACOES VALUES (11,5,'Muito bom','2026-07-12',183);
+INSERT INTO AVALIACOES VALUES (12,5,'Muito bom','2026-07-13',276);
+INSERT INTO AVALIACOES VALUES (13,5,'Muito bom','2026-07-14',253);
+INSERT INTO AVALIACOES VALUES (14,5,'Muito bom','2026-07-15',126);
+INSERT INTO AVALIACOES VALUES (15,4,'Muito bom','2026-07-16',115);
+INSERT INTO AVALIACOES VALUES (16,5,'Muito bom','2026-07-17',138);
+INSERT INTO AVALIACOES VALUES (17,3,'Muito bom','2026-07-18',45);
+INSERT INTO AVALIACOES VALUES (18,4,'Muito bom','2026-07-19',76);
+INSERT INTO AVALIACOES VALUES (19,5,'Muito bom','2026-07-20',284);
+INSERT INTO AVALIACOES VALUES (20,3,'Muito bom','2026-07-21',22);
+INSERT INTO AVALIACOES VALUES (21,4,'Muito bom','2026-07-22',191);
+INSERT INTO AVALIACOES VALUES (22,5,'Muito bom','2026-07-23',84);
+INSERT INTO AVALIACOES VALUES (23,3,'Muito bom','2026-07-24',44);
+INSERT INTO AVALIACOES VALUES (24,3,'Muito bom','2026-07-25',18);
+INSERT INTO AVALIACOES VALUES (25,3,'Muito bom','2026-07-26',289);
+INSERT INTO AVALIACOES VALUES (26,5,'Muito bom','2026-07-27',131);
+INSERT INTO AVALIACOES VALUES (27,3,'Muito bom','2026-07-28',36);
+INSERT INTO AVALIACOES VALUES (28,3,'Muito bom','2026-07-01',34);
+INSERT INTO AVALIACOES VALUES (29,5,'Muito bom','2026-07-02',122);
+INSERT INTO AVALIACOES VALUES (30,3,'Muito bom','2026-07-03',30);
+INSERT INTO AVALIACOES VALUES (31,3,'Muito bom','2026-07-04',1);
+INSERT INTO AVALIACOES VALUES (32,5,'Muito bom','2026-07-05',201);
+INSERT INTO AVALIACOES VALUES (33,4,'Muito bom','2026-07-06',203);
+INSERT INTO AVALIACOES VALUES (34,5,'Muito bom','2026-07-07',46);
+INSERT INTO AVALIACOES VALUES (35,3,'Muito bom','2026-07-08',238);
+INSERT INTO AVALIACOES VALUES (36,3,'Muito bom','2026-07-09',2);
+INSERT INTO AVALIACOES VALUES (37,3,'Muito bom','2026-07-10',170);
+INSERT INTO AVALIACOES VALUES (38,3,'Muito bom','2026-07-11',226);
+INSERT INTO AVALIACOES VALUES (39,5,'Muito bom','2026-07-12',245);
+INSERT INTO AVALIACOES VALUES (40,3,'Muito bom','2026-07-13',173);
+INSERT INTO AVALIACOES VALUES (41,3,'Muito bom','2026-07-14',215);
+INSERT INTO AVALIACOES VALUES (42,3,'Muito bom','2026-07-15',109);
+INSERT INTO AVALIACOES VALUES (43,4,'Muito bom','2026-07-16',244);
+INSERT INTO AVALIACOES VALUES (44,3,'Muito bom','2026-07-17',262);
+INSERT INTO AVALIACOES VALUES (45,4,'Muito bom','2026-07-18',3);
+INSERT INTO AVALIACOES VALUES (46,5,'Muito bom','2026-07-19',104);
+INSERT INTO AVALIACOES VALUES (47,5,'Muito bom','2026-07-20',176);
+INSERT INTO AVALIACOES VALUES (48,3,'Muito bom','2026-07-21',4);
+INSERT INTO AVALIACOES VALUES (49,5,'Muito bom','2026-07-22',258);
+INSERT INTO AVALIACOES VALUES (50,4,'Muito bom','2026-07-23',160);
+INSERT INTO AVALIACOES VALUES (51,3,'Muito bom','2026-07-24',219);
+INSERT INTO AVALIACOES VALUES (52,4,'Muito bom','2026-07-25',297);
+INSERT INTO AVALIACOES VALUES (53,5,'Muito bom','2026-07-26',5);
+INSERT INTO AVALIACOES VALUES (54,3,'Muito bom','2026-07-27',7);
+INSERT INTO AVALIACOES VALUES (55,3,'Muito bom','2026-07-28',57);
+INSERT INTO AVALIACOES VALUES (56,4,'Muito bom','2026-07-01',96);
+INSERT INTO AVALIACOES VALUES (57,3,'Muito bom','2026-07-02',293);
+INSERT INTO AVALIACOES VALUES (58,4,'Muito bom','2026-07-03',278);
+INSERT INTO AVALIACOES VALUES (59,5,'Muito bom','2026-07-04',8);
+INSERT INTO AVALIACOES VALUES (60,3,'Muito bom','2026-07-05',9);
+INSERT INTO AVALIACOES VALUES (61,5,'Muito bom','2026-07-06',148);
+INSERT INTO AVALIACOES VALUES (62,3,'Muito bom','2026-07-07',10);
+INSERT INTO AVALIACOES VALUES (63,4,'Muito bom','2026-07-08',249);
+INSERT INTO AVALIACOES VALUES (64,3,'Muito bom','2026-07-09',154);
+INSERT INTO AVALIACOES VALUES (65,3,'Muito bom','2026-07-10',11);
+INSERT INTO AVALIACOES VALUES (66,3,'Muito bom','2026-07-11',182);
+INSERT INTO AVALIACOES VALUES (67,4,'Muito bom','2026-07-12',214);
+INSERT INTO AVALIACOES VALUES (68,3,'Muito bom','2026-07-13',220);
+INSERT INTO AVALIACOES VALUES (69,4,'Muito bom','2026-07-14',213);
+INSERT INTO AVALIACOES VALUES (70,5,'Muito bom','2026-07-15',106);
+INSERT INTO AVALIACOES VALUES (71,5,'Muito bom','2026-07-16',128);
+INSERT INTO AVALIACOES VALUES (72,3,'Muito bom','2026-07-17',141);
+INSERT INTO AVALIACOES VALUES (73,4,'Muito bom','2026-07-18',256);
+INSERT INTO AVALIACOES VALUES (74,3,'Muito bom','2026-07-19',139);
+INSERT INTO AVALIACOES VALUES (75,3,'Muito bom','2026-07-20',107);
+INSERT INTO AVALIACOES VALUES (76,4,'Muito bom','2026-07-21',47);
+INSERT INTO AVALIACOES VALUES (77,3,'Muito bom','2026-07-22',287);
+INSERT INTO AVALIACOES VALUES (78,5,'Muito bom','2026-07-23',66);
+INSERT INTO AVALIACOES VALUES (79,5,'Muito bom','2026-07-24',194);
+INSERT INTO AVALIACOES VALUES (80,5,'Muito bom','2026-07-25',12);
+INSERT INTO AVALIACOES VALUES (81,5,'Muito bom','2026-07-26',20);
+INSERT INTO AVALIACOES VALUES (82,4,'Muito bom','2026-07-27',121);
+INSERT INTO AVALIACOES VALUES (83,5,'Muito bom','2026-07-28',192);
+INSERT INTO AVALIACOES VALUES (84,3,'Muito bom','2026-07-01',222);
+INSERT INTO AVALIACOES VALUES (85,3,'Muito bom','2026-07-02',274);
+INSERT INTO AVALIACOES VALUES (86,3,'Muito bom','2026-07-03',13);
+INSERT INTO AVALIACOES VALUES (87,4,'Muito bom','2026-07-04',14);
+INSERT INTO AVALIACOES VALUES (88,5,'Muito bom','2026-07-05',210);
+INSERT INTO AVALIACOES VALUES (89,4,'Muito bom','2026-07-06',216);
+INSERT INTO AVALIACOES VALUES (90,4,'Muito bom','2026-07-07',167);
+INSERT INTO AVALIACOES VALUES (91,5,'Muito bom','2026-07-08',275);
+INSERT INTO AVALIACOES VALUES (92,4,'Muito bom','2026-07-09',15);
+INSERT INTO AVALIACOES VALUES (93,4,'Muito bom','2026-07-10',184);
+INSERT INTO AVALIACOES VALUES (94,3,'Muito bom','2026-07-11',97);
+INSERT INTO AVALIACOES VALUES (95,5,'Muito bom','2026-07-12',16);
+INSERT INTO AVALIACOES VALUES (96,4,'Muito bom','2026-07-13',17);
+INSERT INTO AVALIACOES VALUES (97,3,'Muito bom','2026-07-14',58);
+INSERT INTO AVALIACOES VALUES (98,4,'Muito bom','2026-07-15',146);
+INSERT INTO AVALIACOES VALUES (99,3,'Muito bom','2026-07-16',288);
+INSERT INTO AVALIACOES VALUES (100,4,'Muito bom','2026-07-17',19);
+INSERT INTO AVALIACOES VALUES (101,3,'Muito bom','2026-07-18',21);
+INSERT INTO AVALIACOES VALUES (102,3,'Muito bom','2026-07-19',193);
+INSERT INTO AVALIACOES VALUES (103,3,'Muito bom','2026-07-20',80);
+INSERT INTO AVALIACOES VALUES (104,3,'Muito bom','2026-07-21',112);
+INSERT INTO AVALIACOES VALUES (105,3,'Muito bom','2026-07-22',120);
+INSERT INTO AVALIACOES VALUES (106,4,'Muito bom','2026-07-23',264);
+INSERT INTO AVALIACOES VALUES (107,4,'Muito bom','2026-07-24',23);
+INSERT INTO AVALIACOES VALUES (108,3,'Muito bom','2026-07-25',24);
+INSERT INTO AVALIACOES VALUES (109,5,'Muito bom','2026-07-26',25);
+INSERT INTO AVALIACOES VALUES (110,5,'Muito bom','2026-07-27',26);
+INSERT INTO AVALIACOES VALUES (111,3,'Muito bom','2026-07-28',27);
+INSERT INTO AVALIACOES VALUES (112,4,'Muito bom','2026-07-01',270);
+INSERT INTO AVALIACOES VALUES (113,3,'Muito bom','2026-07-02',136);
+INSERT INTO AVALIACOES VALUES (114,3,'Muito bom','2026-07-03',130);
+INSERT INTO AVALIACOES VALUES (115,4,'Muito bom','2026-07-04',28);
+INSERT INTO AVALIACOES VALUES (116,5,'Muito bom','2026-07-05',29);
+INSERT INTO AVALIACOES VALUES (117,4,'Muito bom','2026-07-06',124);
+INSERT INTO AVALIACOES VALUES (118,3,'Muito bom','2026-07-07',252);
+INSERT INTO AVALIACOES VALUES (119,3,'Muito bom','2026-07-08',179);
+INSERT INTO AVALIACOES VALUES (120,3,'Muito bom','2026-07-09',31);
+INSERT INTO AVALIACOES VALUES (121,3,'Muito bom','2026-07-10',105);
+INSERT INTO AVALIACOES VALUES (122,3,'Muito bom','2026-07-11',135);
+INSERT INTO AVALIACOES VALUES (123,3,'Muito bom','2026-07-12',91);
+INSERT INTO AVALIACOES VALUES (124,4,'Muito bom','2026-07-13',271);
+INSERT INTO AVALIACOES VALUES (125,5,'Muito bom','2026-07-14',92);
+INSERT INTO AVALIACOES VALUES (126,5,'Muito bom','2026-07-15',269);
+INSERT INTO AVALIACOES VALUES (127,5,'Muito bom','2026-07-16',157);
+INSERT INTO AVALIACOES VALUES (128,5,'Muito bom','2026-07-17',187);
+INSERT INTO AVALIACOES VALUES (129,3,'Muito bom','2026-07-18',32);
+INSERT INTO AVALIACOES VALUES (130,5,'Muito bom','2026-07-19',79);
+INSERT INTO AVALIACOES VALUES (131,5,'Muito bom','2026-07-20',33);
+INSERT INTO AVALIACOES VALUES (132,5,'Muito bom','2026-07-21',180);
+INSERT INTO AVALIACOES VALUES (133,4,'Muito bom','2026-07-22',75);
+INSERT INTO AVALIACOES VALUES (134,4,'Muito bom','2026-07-23',35);
+INSERT INTO AVALIACOES VALUES (135,4,'Muito bom','2026-07-24',89);
+INSERT INTO AVALIACOES VALUES (136,5,'Muito bom','2026-07-25',98);
+INSERT INTO AVALIACOES VALUES (137,3,'Muito bom','2026-07-26',70);
+INSERT INTO AVALIACOES VALUES (138,4,'Muito bom','2026-07-27',37);
+INSERT INTO AVALIACOES VALUES (139,4,'Muito bom','2026-07-28',38);
+INSERT INTO AVALIACOES VALUES (140,4,'Muito bom','2026-07-01',39);
+INSERT INTO AVALIACOES VALUES (141,5,'Muito bom','2026-07-02',40);
+INSERT INTO AVALIACOES VALUES (142,4,'Muito bom','2026-07-03',172);
+INSERT INTO AVALIACOES VALUES (143,5,'Muito bom','2026-07-04',41);
+INSERT INTO AVALIACOES VALUES (144,4,'Muito bom','2026-07-05',223);
+INSERT INTO AVALIACOES VALUES (145,5,'Muito bom','2026-07-06',42);
+INSERT INTO AVALIACOES VALUES (146,4,'Muito bom','2026-07-07',260);
+INSERT INTO AVALIACOES VALUES (147,4,'Muito bom','2026-07-08',165);
+INSERT INTO AVALIACOES VALUES (148,4,'Muito bom','2026-07-09',43);
+INSERT INTO AVALIACOES VALUES (149,5,'Muito bom','2026-07-10',125);
+INSERT INTO AVALIACOES VALUES (150,4,'Muito bom','2026-07-11',48);
+INSERT INTO AVALIACOES VALUES (151,5,'Muito bom','2026-07-12',49);
+INSERT INTO AVALIACOES VALUES (152,5,'Muito bom','2026-07-13',51);
+INSERT INTO AVALIACOES VALUES (153,3,'Muito bom','2026-07-14',208);
+INSERT INTO AVALIACOES VALUES (154,4,'Muito bom','2026-07-15',206);
+INSERT INTO AVALIACOES VALUES (155,4,'Muito bom','2026-07-16',273);
+INSERT INTO AVALIACOES VALUES (156,4,'Muito bom','2026-07-17',52);
+INSERT INTO AVALIACOES VALUES (157,4,'Muito bom','2026-07-18',53);
+INSERT INTO AVALIACOES VALUES (158,4,'Muito bom','2026-07-19',189);
+INSERT INTO AVALIACOES VALUES (159,4,'Muito bom','2026-07-20',54);
+INSERT INTO AVALIACOES VALUES (160,3,'Muito bom','2026-07-21',55);
+INSERT INTO AVALIACOES VALUES (161,3,'Muito bom','2026-07-22',56);
+INSERT INTO AVALIACOES VALUES (162,5,'Muito bom','2026-07-23',60);
+INSERT INTO AVALIACOES VALUES (163,4,'Muito bom','2026-07-24',294);
+INSERT INTO AVALIACOES VALUES (164,3,'Muito bom','2026-07-25',61);
+INSERT INTO AVALIACOES VALUES (165,3,'Muito bom','2026-07-26',161);
+INSERT INTO AVALIACOES VALUES (166,4,'Muito bom','2026-07-27',62);
+INSERT INTO AVALIACOES VALUES (167,5,'Muito bom','2026-07-28',63);
+INSERT INTO AVALIACOES VALUES (168,5,'Muito bom','2026-07-01',272);
+INSERT INTO AVALIACOES VALUES (169,4,'Muito bom','2026-07-02',65);
+INSERT INTO AVALIACOES VALUES (170,4,'Muito bom','2026-07-03',147);
+INSERT INTO AVALIACOES VALUES (171,4,'Muito bom','2026-07-04',67);
+INSERT INTO AVALIACOES VALUES (172,4,'Muito bom','2026-07-05',68);
+INSERT INTO AVALIACOES VALUES (173,3,'Muito bom','2026-07-06',114);
+INSERT INTO AVALIACOES VALUES (174,5,'Muito bom','2026-07-07',118);
+INSERT INTO AVALIACOES VALUES (175,5,'Muito bom','2026-07-08',159);
+INSERT INTO AVALIACOES VALUES (176,3,'Muito bom','2026-07-09',69);
+INSERT INTO AVALIACOES VALUES (177,4,'Muito bom','2026-07-10',71);
+INSERT INTO AVALIACOES VALUES (178,4,'Muito bom','2026-07-11',73);
+INSERT INTO AVALIACOES VALUES (179,3,'Muito bom','2026-07-12',207);
+INSERT INTO AVALIACOES VALUES (180,5,'Muito bom','2026-07-13',155);
+INSERT INTO AVALIACOES VALUES (181,3,'Muito bom','2026-07-14',237);
+INSERT INTO AVALIACOES VALUES (182,5,'Muito bom','2026-07-15',143);
+INSERT INTO AVALIACOES VALUES (183,4,'Muito bom','2026-07-16',74);
+INSERT INTO AVALIACOES VALUES (184,5,'Muito bom','2026-07-17',77);
+INSERT INTO AVALIACOES VALUES (185,3,'Muito bom','2026-07-18',78);
+INSERT INTO AVALIACOES VALUES (186,3,'Muito bom','2026-07-19',81);
+INSERT INTO AVALIACOES VALUES (187,3,'Muito bom','2026-07-20',82);
+INSERT INTO AVALIACOES VALUES (188,3,'Muito bom','2026-07-21',83);
+INSERT INTO AVALIACOES VALUES (189,4,'Muito bom','2026-07-22',85);
+INSERT INTO AVALIACOES VALUES (190,4,'Muito bom','2026-07-23',86);
+INSERT INTO AVALIACOES VALUES (191,3,'Muito bom','2026-07-24',198);
+INSERT INTO AVALIACOES VALUES (192,5,'Muito bom','2026-07-25',149);
+INSERT INTO AVALIACOES VALUES (193,5,'Muito bom','2026-07-26',87);
+INSERT INTO AVALIACOES VALUES (194,5,'Muito bom','2026-07-27',88);
+INSERT INTO AVALIACOES VALUES (195,5,'Muito bom','2026-07-28',90);
+INSERT INTO AVALIACOES VALUES (196,5,'Muito bom','2026-07-01',93);
+INSERT INTO AVALIACOES VALUES (197,5,'Muito bom','2026-07-02',145);
+INSERT INTO AVALIACOES VALUES (198,5,'Muito bom','2026-07-03',94);
+INSERT INTO AVALIACOES VALUES (199,3,'Muito bom','2026-07-04',95);
+INSERT INTO AVALIACOES VALUES (200,4,'Muito bom','2026-07-05',279);
+INSERT INTO CUPONS VALUES (1,'DESC1',15,'2026-12-31','Ativo',79);
+INSERT INTO CUPONS VALUES (2,'DESC2',5,'2026-12-31','Ativo',26);
+INSERT INTO CUPONS VALUES (3,'DESC3',10,'2026-12-31','Ativo',87);
+INSERT INTO CUPONS VALUES (4,'DESC4',5,'2026-12-31','Ativo',93);
+INSERT INTO CUPONS VALUES (5,'DESC5',15,'2026-12-31','Ativo',98);
+INSERT INTO CUPONS VALUES (6,'DESC6',5,'2026-12-31','Ativo',25);
+INSERT INTO CUPONS VALUES (7,'DESC7',5,'2026-12-31','Ativo',69);
+INSERT INTO CUPONS VALUES (8,'DESC8',20,'2026-12-31','Ativo',52);
+INSERT INTO CUPONS VALUES (9,'DESC9',10,'2026-12-31','Ativo',48);
+INSERT INTO CUPONS VALUES (10,'DESC10',15,'2026-12-31','Ativo',8);
+INSERT INTO CUPONS VALUES (11,'DESC11',15,'2026-12-31','Ativo',93);
+INSERT INTO CUPONS VALUES (12,'DESC12',10,'2026-12-31','Ativo',2);
+INSERT INTO CUPONS VALUES (13,'DESC13',10,'2026-12-31','Ativo',74);
+INSERT INTO CUPONS VALUES (14,'DESC14',20,'2026-12-31','Ativo',50);
+INSERT INTO CUPONS VALUES (15,'DESC15',15,'2026-12-31','Ativo',10);
+INSERT INTO CUPONS VALUES (16,'DESC16',20,'2026-12-31','Ativo',98);
+INSERT INTO CUPONS VALUES (17,'DESC17',5,'2026-12-31','Ativo',54);
+INSERT INTO CUPONS VALUES (18,'DESC18',5,'2026-12-31','Ativo',42);
+INSERT INTO CUPONS VALUES (19,'DESC19',15,'2026-12-31','Ativo',58);
+INSERT INTO CUPONS VALUES (20,'DESC20',20,'2026-12-31','Ativo',40);
+INSERT INTO CUPONS VALUES (21,'DESC21',15,'2026-12-31','Ativo',43);
+INSERT INTO CUPONS VALUES (22,'DESC22',10,'2026-12-31','Ativo',71);
+INSERT INTO CUPONS VALUES (23,'DESC23',15,'2026-12-31','Ativo',9);
+INSERT INTO CUPONS VALUES (24,'DESC24',15,'2026-12-31','Ativo',8);
+INSERT INTO CUPONS VALUES (25,'DESC25',15,'2026-12-31','Ativo',77);
+INSERT INTO CUPONS VALUES (26,'DESC26',20,'2026-12-31','Ativo',15);
+INSERT INTO CUPONS VALUES (27,'DESC27',15,'2026-12-31','Ativo',89);
+INSERT INTO CUPONS VALUES (28,'DESC28',10,'2026-12-31','Ativo',48);
+INSERT INTO CUPONS VALUES (29,'DESC29',15,'2026-12-31','Ativo',97);
+INSERT INTO CUPONS VALUES (30,'DESC30',10,'2026-12-31','Ativo',99);
+INSERT INTO CUPONS VALUES (31,'DESC31',20,'2026-12-31','Ativo',9);
+INSERT INTO CUPONS VALUES (32,'DESC32',5,'2026-12-31','Ativo',5);
+INSERT INTO CUPONS VALUES (33,'DESC33',5,'2026-12-31','Ativo',48);
+INSERT INTO CUPONS VALUES (34,'DESC34',10,'2026-12-31','Ativo',10);
+INSERT INTO CUPONS VALUES (35,'DESC35',10,'2026-12-31','Ativo',15);
+INSERT INTO CUPONS VALUES (36,'DESC36',10,'2026-12-31','Ativo',52);
+INSERT INTO CUPONS VALUES (37,'DESC37',20,'2026-12-31','Ativo',59);
+INSERT INTO CUPONS VALUES (38,'DESC38',20,'2026-12-31','Ativo',53);
+INSERT INTO CUPONS VALUES (39,'DESC39',10,'2026-12-31','Ativo',98);
+INSERT INTO CUPONS VALUES (40,'DESC40',15,'2026-12-31','Ativo',44);
+INSERT INTO CUPONS VALUES (41,'DESC41',10,'2026-12-31','Ativo',37);
+INSERT INTO CUPONS VALUES (42,'DESC42',15,'2026-12-31','Ativo',100);
+INSERT INTO CUPONS VALUES (43,'DESC43',20,'2026-12-31','Ativo',39);
+INSERT INTO CUPONS VALUES (44,'DESC44',20,'2026-12-31','Ativo',27);
+INSERT INTO CUPONS VALUES (45,'DESC45',10,'2026-12-31','Ativo',77);
+INSERT INTO CUPONS VALUES (46,'DESC46',10,'2026-12-31','Ativo',56);
+INSERT INTO CUPONS VALUES (47,'DESC47',10,'2026-12-31','Ativo',23);
+INSERT INTO CUPONS VALUES (48,'DESC48',5,'2026-12-31','Ativo',22);
+INSERT INTO CUPONS VALUES (49,'DESC49',5,'2026-12-31','Ativo',85);
+INSERT INTO CUPONS VALUES (50,'DESC50',20,'2026-12-31','Ativo',29);
+INSERT INTO CUPONS VALUES (51,'DESC51',20,'2026-12-31','Ativo',9);
+INSERT INTO CUPONS VALUES (52,'DESC52',10,'2026-12-31','Ativo',74);
+INSERT INTO CUPONS VALUES (53,'DESC53',15,'2026-12-31','Ativo',54);
+INSERT INTO CUPONS VALUES (54,'DESC54',20,'2026-12-31','Ativo',50);
+INSERT INTO CUPONS VALUES (55,'DESC55',10,'2026-12-31','Ativo',99);
+INSERT INTO CUPONS VALUES (56,'DESC56',10,'2026-12-31','Ativo',87);
+INSERT INTO CUPONS VALUES (57,'DESC57',5,'2026-12-31','Ativo',57);
+INSERT INTO CUPONS VALUES (58,'DESC58',15,'2026-12-31','Ativo',23);
+INSERT INTO CUPONS VALUES (59,'DESC59',20,'2026-12-31','Ativo',81);
+INSERT INTO CUPONS VALUES (60,'DESC60',5,'2026-12-31','Ativo',33);
+INSERT INTO CUPONS VALUES (61,'DESC61',20,'2026-12-31','Ativo',41);
+INSERT INTO CUPONS VALUES (62,'DESC62',10,'2026-12-31','Ativo',96);
+INSERT INTO CUPONS VALUES (63,'DESC63',15,'2026-12-31','Ativo',4);
+INSERT INTO CUPONS VALUES (64,'DESC64',10,'2026-12-31','Ativo',50);
+INSERT INTO CUPONS VALUES (65,'DESC65',20,'2026-12-31','Ativo',92);
+INSERT INTO CUPONS VALUES (66,'DESC66',5,'2026-12-31','Ativo',88);
+INSERT INTO CUPONS VALUES (67,'DESC67',10,'2026-12-31','Ativo',55);
+INSERT INTO CUPONS VALUES (68,'DESC68',15,'2026-12-31','Ativo',19);
+INSERT INTO CUPONS VALUES (69,'DESC69',5,'2026-12-31','Ativo',67);
+INSERT INTO CUPONS VALUES (70,'DESC70',15,'2026-12-31','Ativo',66);
+INSERT INTO CUPONS VALUES (71,'DESC71',5,'2026-12-31','Ativo',37);
+INSERT INTO CUPONS VALUES (72,'DESC72',20,'2026-12-31','Ativo',9);
+INSERT INTO CUPONS VALUES (73,'DESC73',5,'2026-12-31','Ativo',66);
+INSERT INTO CUPONS VALUES (74,'DESC74',10,'2026-12-31','Ativo',2);
+INSERT INTO CUPONS VALUES (75,'DESC75',20,'2026-12-31','Ativo',24);
+INSERT INTO CUPONS VALUES (76,'DESC76',5,'2026-12-31','Ativo',95);
+INSERT INTO CUPONS VALUES (77,'DESC77',5,'2026-12-31','Ativo',76);
+INSERT INTO CUPONS VALUES (78,'DESC78',15,'2026-12-31','Ativo',79);
+INSERT INTO CUPONS VALUES (79,'DESC79',15,'2026-12-31','Ativo',56);
+INSERT INTO CUPONS VALUES (80,'DESC80',10,'2026-12-31','Ativo',96);
+INSERT INTO CUPONS VALUES (81,'DESC81',20,'2026-12-31','Ativo',2);
+INSERT INTO CUPONS VALUES (82,'DESC82',20,'2026-12-31','Ativo',43);
+INSERT INTO CUPONS VALUES (83,'DESC83',20,'2026-12-31','Ativo',83);
+INSERT INTO CUPONS VALUES (84,'DESC84',15,'2026-12-31','Ativo',52);
+INSERT INTO CUPONS VALUES (85,'DESC85',10,'2026-12-31','Ativo',52);
+INSERT INTO CUPONS VALUES (86,'DESC86',15,'2026-12-31','Ativo',81);
+INSERT INTO CUPONS VALUES (87,'DESC87',15,'2026-12-31','Ativo',94);
+INSERT INTO CUPONS VALUES (88,'DESC88',5,'2026-12-31','Ativo',93);
+INSERT INTO CUPONS VALUES (89,'DESC89',15,'2026-12-31','Ativo',45);
+INSERT INTO CUPONS VALUES (90,'DESC90',5,'2026-12-31','Ativo',15);
+INSERT INTO CUPONS VALUES (91,'DESC91',10,'2026-12-31','Ativo',70);
+INSERT INTO CUPONS VALUES (92,'DESC92',10,'2026-12-31','Ativo',16);
+INSERT INTO CUPONS VALUES (93,'DESC93',5,'2026-12-31','Ativo',16);
+INSERT INTO CUPONS VALUES (94,'DESC94',15,'2026-12-31','Ativo',15);
+INSERT INTO CUPONS VALUES (95,'DESC95',10,'2026-12-31','Ativo',65);
+INSERT INTO CUPONS VALUES (96,'DESC96',20,'2026-12-31','Ativo',31);
+INSERT INTO CUPONS VALUES (97,'DESC97',10,'2026-12-31','Ativo',93);
+INSERT INTO CUPONS VALUES (98,'DESC98',15,'2026-12-31','Ativo',100);
+INSERT INTO CUPONS VALUES (99,'DESC99',10,'2026-12-31','Ativo',42);
+INSERT INTO CUPONS VALUES (100,'DESC100',5,'2026-12-31','Ativo',20);
